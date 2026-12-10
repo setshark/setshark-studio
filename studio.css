@@ -204,3 +204,17 @@ table.insgrid{min-width:760px}
 .qagrid .txt{width:100%;box-sizing:border-box}
 .qalist{display:flex;flex-direction:column;gap:4px;border-top:1px solid #E2E8F0;padding-top:8px}
 .qarow{display:flex;align-items:center;gap:8px;font-size:13px}
+
+.openbtn{border:0;background:none;padding:0;cursor:pointer;color:#64748B;font-size:18px;line-height:1;display:block}
+.openbtn:hover{color:#0E7C70}
+tr.open td{background:#ECFDF8}
+.detail{display:flex;flex-direction:column;gap:10px}
+.dphoto img{width:100%;max-height:340px;object-fit:contain;border-radius:10px;background:#0F1B33}
+.dgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.dfield{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#475569}
+.dfield.full{grid-column:1/-1}
+.dfield .txt{width:100%;box-sizing:border-box;font-size:13.5px}
+.dcomps{border-top:1px solid #E2E8F0;padding-top:10px;display:flex;flex-direction:column;gap:4px}
+.dsrc{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.dsrc a{display:block;padding:6px 8px;border:1px solid #E2E8F0;border-radius:8px;color:#0F1B33;text-decoration:none;font-size:13px}
+.dsrc a:hover{border-color:#14B8A6}

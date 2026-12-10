@@ -1,8 +1,9 @@
 // SetShark Studio: Inventory page (stock table + auto-build a set). Uses the shared db from app.js.
-import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf } from './inventory.js?v=202612101207';
-import { pricing } from './app.js?v=202612101207';
-import { getPhoto, openEbay } from './scan.js?v=202612101207';
-import { rollup } from './insights.js?v=202612101207';
+import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf } from './inventory.js?v=202612101209';
+import { pricing } from './app.js?v=202612101209';
+import { getPhoto, openEbay } from './scan.js?v=202612101209';
+import { ebayQuery, soldUrl } from './ebay.js?v=202612101209';
+import { rollup } from './insights.js?v=202612101209';
 
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
@@ -67,7 +68,7 @@ export function invPage(ctx) {
       it.comp = r ? { estimate: r.estimate, low: r.low, high: r.high, basis: r.basis, confidence: r.confidence, note: r.note, link: r.link || null, at: Date.now(), sources: (r.sources || []).slice(0, 6) } : it.comp;
       if (r && r.estimate !== null && r.estimate !== undefined) { it.val = r.estimate; toast(`${it.name}: ${$2(r.estimate)}${r.low || r.high ? ` (range ${$2(+r.low || 0)}–${$2(+r.high || 0)})` : ''} · ${r.basis === 'ebay_sold' ? `average of ${r.count} eBay sold` : r.basis}. Was ${prev || 'blank'}.`); }
       else toast(`${it.name}: no reliable comps found. Value left as is.`);
-      it.updated = Date.now(); persist(); paintTiles(); paintRows();
+      it.updated = Date.now(); persist(); paintTiles(); paintRows(); if (U.openId === it.id) paintDetail();
     } catch (e) { toast((e && e.message) || 'Couldn\'t re-check comps.'); btn.disabled = false; btn.textContent = '↻'; btn.classList.remove('busy'); }
   }
   function row(it) {
@@ -77,8 +78,8 @@ export function invPage(ctx) {
     const free = h('td', { class: 'r ' + (st.free < 0 ? 'neg' : ''), title: st.free < 0 ? 'More of this is promised to sets than you have on hand.' : null }, String(st.free));
     const img = h('img', { alt: '', class: 'thumb' });
     if (it.photo) getPhoto(it.photo).then(src => { if (src) img.src = src; else img.remove(); }).catch(() => img.remove()); else img.remove();
-    return h('tr', { 'data-inv': it.id },
-      h('td', { class: 'ph' }, it.photo ? img : ''),
+    return h('tr', { 'data-inv': it.id, class: U.openId === it.id ? 'open' : null },
+      h('td', { class: 'ph' }, h('button', { class: 'openbtn', title: 'Open details', 'aria-label': 'Open details for ' + (it.name || 'item'), onclick: () => openDetail(it.id) }, it.photo ? img : '›')),
       h('td', { title: (it.certs || []).length ? 'Cert' + (it.certs.length > 1 ? 's ' : ' ') + it.certs.join(', ') : null }, inp('name', { placeholder: 'Item' }), (it.certs || []).length ? h('div', { class: 'certline' }, (it.certs.length > 2 ? it.certs.slice(0, 2).join(', ') + ` +${it.certs.length - 2}` : it.certs.join(', '))) : null),
       h('td', {}, inp('desc', { placeholder: 'Description / condition' })),
       h('td', {}, inp('cat', { list: 'invcats', placeholder: '—' })),
@@ -134,6 +135,50 @@ export function invPage(ctx) {
       } }, v, h('span', { class: 'cnt' }, c))));
     const groups = [group('cat', 'Category', F.cat), group('band', 'Value', F.band), group('trait', 'Traits & tags', F.trait), group('stock', 'Stock', F.stock), group('loc', 'Location', F.loc)].filter(Boolean);
     return groups.length ? h('div', { class: 'filters' }, ...groups) : null;
+  }
+
+  /* ---------- item details (opens on the right) ---------- */
+  const detail = h('div', { class: 'card detail' });
+  function openDetail(id) { U.openId = U.openId === id ? null : id; ctx.render(); }
+  function paintDetail() {
+    const it = inv.items[U.openId];
+    if (!it) { detail.replaceChildren(h('div', { class: 'note' }, 'Item not found.')); return; }
+    const st = stock(inv, db.sets)[it.id] || { onHand: 0, inSets: 0, free: 0, sets: [], sold: 0 };
+    const set = (k, v) => { it[k] = v; it.updated = Date.now(); persist(); paintRows(); paintTiles(); };
+    const fld = (k, label, attrs = {}) => h('label', { class: 'dfield' + (attrs.full ? ' full' : '') }, label,
+      attrs.area ? h('textarea', { class: 'txt', rows: 3, 'aria-label': label, oninput: e => set(k, e.target.value) }, it[k] || '')
+        : h('input', { class: 'txt', value: it[k] ?? '', 'aria-label': label, list: attrs.list || null, inputmode: attrs.mode || null, placeholder: attrs.ph || '', oninput: e => set(k, e.target.value) }));
+    const photo = h('div', { class: 'dphoto' });
+    if (it.photo) getPhoto(it.photo).then(src => { if (src) photo.replaceChildren(h('img', { src, alt: it.name || 'Item photo' })); });
+    const q = ebayQuery({ name: it.name, description: it.desc });
+    const c = it.comp;
+    const basisName = b => ({ ebay_sold: 'eBay sold', sold: 'sold', auction: 'auction', price_guide: 'price guide', retail_ask: 'asking prices', melt: 'melt' })[b] || b || '';
+    const btnRe = h('button', { class: 'btn small', onclick: e => recheck(it, e.currentTarget) }, '↻ Re-check comps');
+    detail.replaceChildren(...[
+      h('div', { class: 'row' }, h('h3', { style: 'margin:0;flex:1;min-width:0' }, it.name || 'Item'), h('button', { class: 'btn small', 'aria-label': 'Close details', onclick: () => { U.openId = null; ctx.render(); } }, '✕')),
+      it.photo ? photo : null,
+      h('div', { class: 'dgrid' },
+        fld('name', 'Item', { full: 1 }), fld('desc', 'Description / condition', { full: 1 }),
+        fld('cat', 'Category', { list: 'invcats' }),
+        h('label', { class: 'dfield' }, 'On hand', h('input', { class: 'txt', value: st.onHand, inputmode: 'numeric', 'aria-label': 'On hand', onchange: e => { set('qty', i0(e.target.value) + (st.sold || 0)); paintDetail(); } })),
+        fld('cost', 'Cost each $', { mode: 'decimal' }), fld('val', 'Value each $', { mode: 'decimal' }),
+        fld('loc', 'Location', { ph: 'Bin / box' }), fld('tags', 'Tags', { ph: 'comma separated' }),
+        fld('notes', 'Notes', { full: 1, area: 1 })),
+      (it.certs || []).length ? h('div', { class: 'note' }, 'Cert' + (it.certs.length > 1 ? 's: ' : ': ') + it.certs.join(', ')) : null,
+      h('div', { class: 'note' }, `In sets: ${st.inSets || 0}${st.sets.length ? ' (' + st.sets.join(', ') + ')' : ''} · Free: ${st.free}${st.sold ? ` · Sold through sets: ${st.sold}` : ''}`),
+      h('div', { class: 'dcomps' },
+        h('div', { class: 'row' }, h('b', { style: 'flex:1' }, 'Comps'), btnRe),
+        c && c.estimate !== null && c.estimate !== undefined ? h('div', {},
+          h('div', { style: 'font-size:18px' }, h('b', {}, $2(+c.estimate)), c.low || c.high ? h('span', { class: 'note' }, `  range ${$2(+c.low || 0)}–${$2(+c.high || 0)}`) : null),
+          h('div', { class: 'note' }, `${basisName(c.basis)} · ${c.confidence || ''} confidence${c.at ? ' · checked ' + new Date(c.at).toLocaleDateString() : ''}`),
+          c.note ? h('div', { class: 'note' }, c.note) : null,
+          (c.sources || []).length ? h('div', { class: 'dsrc' }, ...c.sources.slice(0, 8).map(x => h('a', { href: x.url || '#', title: x.title || '', onclick: e => { e.preventDefault(); if (x.url) (/ebay\./.test(x.url) ? openEbay(x.url) : window.open(x.url, '_blank', 'noopener')); } },
+            h('b', {}, x.price ? $2(+x.price) : '—'), ' ', x.venue || '', x.date ? ' · ' + x.date : '', x.title ? h('div', { class: 'note' }, x.title) : null))) : null)
+          : h('div', { class: 'note' }, c ? (c.note || 'No reliable comps found yet.') : 'No comps yet. Re-check to look them up.'),
+        h('div', { class: 'row', style: 'gap:6px;margin-top:6px' },
+          h('button', { class: 'btn small primary', title: 'eBay sold listings for this item, in their own window', onclick: () => openEbay(c && c.link ? c.link : soldUrl(q)) }, 'eBay sold ↗'),
+          h('button', { class: 'btn small', title: 'eBay listings for sale now', onclick: () => openEbay(`https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(q)}&_sop=15`) }, 'eBay for sale ↗'),
+          h('button', { class: 'btn small', onclick: () => openEbay(`https://www.pricecharting.com/search-products?type=prices&q=${encodeURIComponent(q)}`) }, 'PriceCharting ↗')))].filter(Boolean));
   }
 
   /* ---------- quick add ---------- */
@@ -293,30 +338,42 @@ export function invPage(ctx) {
 
   paintTiles(); paintRows(); paintBuilt(); paintFilterNote();
   // While scanning, the side column shows the Scanned list instead of Auto-build, so new items stay in view.
+  function addGrip(side, key = 'ssStudio.trayW', def = () => Math.round(window.innerWidth * 0.5)) {
+    // Drag the left edge of the Scanned panel to make it wider or narrower; the camera takes the rest. Width is remembered.
+      const clampW = w => Math.max(300, Math.min(window.innerWidth - 380, w));
+      let w = clampW(parseInt(localStorage.getItem(key), 10) || def());
+      side.style.width = w + 'px';
+      const grip = h('div', { class: 'grip', title: 'Drag to resize', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Resize the Scanned panel', tabindex: 0,
+        onkeydown: e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { w = clampW(w + (e.key === 'ArrowLeft' ? 40 : -40)); side.style.width = w + 'px'; localStorage.setItem(key, String(w)); e.preventDefault(); } },
+        onpointerdown: e => {
+          e.preventDefault(); grip.setPointerCapture(e.pointerId);
+          const x0 = e.clientX, w0 = w;
+          const move = ev => { w = clampW(w0 + (x0 - ev.clientX)); side.style.width = w + 'px'; };
+          const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); localStorage.setItem(key, String(w)); };
+          grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up);
+        } });
+    side.append(grip);
+  }
   const scanning = ctx.scanning();
   const side = h('div', { class: 'side' + (scanning ? ' scanside' : '') });
   if (scanning) {
-    // Drag the left edge of the Scanned panel to make it wider or narrower; the camera takes the rest. Width is remembered.
-    const clampW = w => Math.max(300, Math.min(window.innerWidth - 380, w));
-    let w = clampW(parseInt(localStorage.getItem('ssStudio.trayW'), 10) || Math.round(window.innerWidth * 0.5));
-    side.style.width = w + 'px';
-    const grip = h('div', { class: 'grip', title: 'Drag to resize', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Resize the Scanned panel', tabindex: 0,
-      onkeydown: e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { w = clampW(w + (e.key === 'ArrowLeft' ? 40 : -40)); side.style.width = w + 'px'; localStorage.setItem('ssStudio.trayW', String(w)); e.preventDefault(); } },
-      onpointerdown: e => {
-        e.preventDefault(); grip.setPointerCapture(e.pointerId);
-        const x0 = e.clientX, w0 = w;
-        const move = ev => { w = clampW(w0 + (x0 - ev.clientX)); side.style.width = w + 'px'; };
-        const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); localStorage.setItem('ssStudio.trayW', String(w)); };
-        grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up);
-      } });
-    side.append(grip);
+    addGrip(side);
     ctx.dockScan(side);
-  } else { if (ctx.dockScan) ctx.dockScan(null); if (U.showAB) side.append(ab); }
-  return h('div', { class: 'wrap' + (scanning ? ' scanwrap' : '') },
+  } else { if (ctx.dockScan) ctx.dockScan(null); if (U.showAB && !U.openId) side.append(ab); }
+  if (U.openId && inv.items[U.openId]) {
+    // Details replace whatever is on the right (the Scanned list goes back into the scanner card while they're open).
+    if (scanning) ctx.dockScan(null);
+    [...side.children].forEach(ch => { if (!ch.classList.contains('grip')) ch.remove(); });
+    side.classList.add('scanside');
+    side.querySelector('.grip') && side.querySelector('.grip').remove();
+    addGrip(side, 'ssStudio.detailW', () => Math.min(560, Math.round(window.innerWidth * 0.4)));
+    paintDetail(); side.append(detail);
+  } else if (U.openId) U.openId = null;
+  return h('div', { class: 'wrap' + (scanning || U.openId ? ' scanwrap' : '') },
     h('div', { class: 'main' }, toolbar, tiles, filters(), filterNote, ctx.scanArea(), h('div', { class: 'sheet' }, table),
       h('datalist', { id: 'invcats' }, ...cats.map(c => h('option', { value: c }))),
       h('div', { class: 'note' }, 'Click any cell to edit it. On hand goes down by itself as Sold is filled in on sets (typed or from the live tool). Free = on hand minus what unfinished sets still hold. Cost on hand = what you paid × on hand; value = Value each × on hand. Paste rows from a spreadsheet straight into the table.')),
-    (scanning || U.showAB) ? side : null);
+    (scanning || U.showAB || U.openId) ? side : null);
 }
 
 export { guessCat };
