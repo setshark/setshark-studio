@@ -1,10 +1,10 @@
 // SetShark Studio: Inventory page (stock table + auto-build a set). Uses the shared db from app.js.
-import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf, perOf, qtyU, fmtUnits, guessPer, pieceName, swapOptions, swapRow, swapMenu } from './inventory.js?v=202612101331';
-import { pricing } from './app.js?v=202612101331';
-import { getPhoto, openEbay } from './scan.js?v=202612101331';
-import { ebayQuery, soldUrl } from './ebay.js?v=202612101331';
-import { resizableColumns } from './cols.js?v=202612101331';
-import { rollup } from './insights.js?v=202612101331';
+import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf, perOf, qtyU, fmtUnits, guessPer, pieceName, swapOptions, swapRow, swapMenu } from './inventory.js?v=202612101338';
+import { pricing } from './app.js?v=202612101338';
+import { getPhoto, openEbay } from './scan.js?v=202612101338';
+import { ebayQuery, soldUrl } from './ebay.js?v=202612101338';
+import { resizableColumns } from './cols.js?v=202612101338';
+import { rollup } from './insights.js?v=202612101338';
 
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));

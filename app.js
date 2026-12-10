@@ -1,14 +1,14 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612101331';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert } from './inventory.js?v=202612101331';
-import { ebayComp } from './ebay.js?v=202612101331';
-import { resizableColumns } from './cols.js?v=202612101331';
-import { invPage } from './invpage.js?v=202612101331';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101331';
-import { emptyBuys, importWins } from './purchases.js?v=202612101331';
-import { insightsPage } from './insights.js?v=202612101331';
+import { mountScan } from './scan.js?v=202612101338';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert } from './inventory.js?v=202612101338';
+import { ebayComp } from './ebay.js?v=202612101338';
+import { resizableColumns } from './cols.js?v=202612101338';
+import { invPage } from './invpage.js?v=202612101338';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101338';
+import { emptyBuys, importWins } from './purchases.js?v=202612101338';
+import { insightsPage } from './insights.js?v=202612101338';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -91,6 +91,11 @@ export function expand(set) {
     } else {
       out.push({ name, desc, qty: q, src: `row ${i + 1}`, row: r.id });
     }
+    // Optional "?" on hit names (export only; your rows keep their names).
+    const mark = set.hitMark || '';
+    if (mark && !r.env && (r.type === 'Hit' || (mark === 'hits+chases' && r.type === 'Chase'))) {
+      for (let k = out.length - 1; k >= 0 && out[k].row === r.id; k--) if (!/\?$/.test(out[k].name)) out[k].name = out[k].name + ' ?';
+    }
   });
   return out;
 }
@@ -144,6 +149,8 @@ const RX = {
   ase: /silver eagle|\base\b/i,
   bar: /\b(bar|round)s?\b/i,
   cond: /poor|fair|\bgood\b|fine|uncirculated|\bmint\b|\bau\b|\bunc\b|\bbu\b|\bvf\b|\bxf\b|\bef\b|\bvg\b|\bms\b|almost unc|about unc|g[-–]ef|p[-–]fr|au[-–]ms/i,
+  // Graders' word grades: NGC/PCGS/ICG "Genuine", "Gem Uncirculated", "Brilliant Uncirculated", "Mint State", "... Details".
+  genericGrade: /\bgenuine\b|\bgem\s+(bu|unc|uncirculated|brilliant uncirculated)\b|\bbrilliant\s+uncirculated\b|\bmint\s+state\b|\bdetails\b|\bbu\b|\bgem\b/i,
   paper: /banknote|bank note|\bnote\b|currency|silver certificate|federal reserve|\bbill\b|fractional currency/i
 };
 
@@ -175,7 +182,7 @@ export function checks(set) {
       add('err', `Row ${n}: non-proof Silver Eagles aren't allowed in Coins & Money surprise sets (rule since Jan 13, 2026) unless graded.`, r.id);
     else if (RX.bar.test(text) && !graded && !RX.proofish.test(text) && !/limited|mintage|numbered/i.test(text))
       add('warn', `Row ${n}: generic bars and rounds don't count as collectible bullion unless graded, proof or limited mintage.`, r.id);
-    if (graded && !RX.grade.test(text)) add('warn', `Row ${n}: graded coins must show their grade (for example MS65).`, r.id);
+    if (graded && !RX.grade.test(text) && !RX.genericGrade.test(text)) add('warn', `Row ${n}: graded coins must show their grade (for example MS65).`, r.id);
     if (!graded && desc && !RX.cond.test(desc) && !RX.proofish.test(desc))
       add('warn', `Row ${n}: raw coins need a condition group: Poor–Fair, Good–Extremely Fine, or Uncirculated–Mint.`, r.id);
   });
@@ -561,6 +568,9 @@ export function start(root, opts = {}) {
       h('label', { class: 'lab' }, 'Envelope name', h('input', { class: 'txt', style: 'width:150px', value: s.envName, oninput: e => { s.envName = e.target.value; persist(); recalc(); } })),
       h('label', { class: 'lab' }, 'Envelope description', envDescSel),
       h('label', { class: 'lab' }, 'Numbering', fmtSel),
+      h('label', { class: 'lab', title: 'Adds " ?" to the end of these names in the copy for Whatnot. Your rows keep their names.' }, 'Add ? to',
+        h('select', { class: 'txt', 'aria-label': 'Add a question mark to hit names', onchange: e => { s.hitMark = e.target.value; persist(); recalc(); render(); } },
+          ...[['', 'No names'], ['hits', 'Hits'], ['hits+chases', 'Hits and chases']].map(([v, l]) => h('option', { value: v, selected: (s.hitMark || '') === v ? true : null }, l)))),
       h('label', { class: 'lab' }, 'Start at', h('input', { class: 'txt', style: 'width:56px', type: 'number', min: 0, value: s.numStart, oninput: e => { s.numStart = e.target.value; persist(); recalc(); } })));
 
     const body = view === 'compact' ? compactSheet(s) : exportSheet(s);
