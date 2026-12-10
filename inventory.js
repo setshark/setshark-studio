@@ -58,6 +58,8 @@ export function addToInv(inv, d) {
   const k = keyOf(d.name, d.desc);
   const hit = inv.order.map(id => inv.items[id]).find(it => keyOf(it.name, it.desc) === k && k !== '|');
   if (hit) {
+    // Same slab again (its cert is already on this row): never count it twice.
+    if (d.cert && (hit.certs || []).includes(String(d.cert).toUpperCase())) return { item: hit, merged: true, repeat: true };
     const add = i0(d.qty) || 1, had = i0(hit.qty);
     if (d.cost !== '' && d.cost !== undefined && d.cost !== null) {
       // Average the cost over everything received, so true-cost purchases blend in correctly.

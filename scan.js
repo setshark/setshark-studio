@@ -67,6 +67,9 @@ export function makeWatcher(o = {}) {
   const T_ITEM = o.itemThreshold ?? 0.035;   // differs from empty table / last item
   const T_STILL = o.stillThreshold ?? 0.012; // frame-to-frame movement allowed while "still"
   const HOLD = o.holdMs ?? 700;
+  const T_SWAP = o.swapThreshold ?? 0.18;    // without clearing the table, the picture must change this much to count as a new item
+  const COOL = o.cooldownMs ?? 2500;       // no second capture this soon after one
+  let lastAt = -1e9;
   let base = null, last = null, prev = null, stillSince = 0, armed = true;
   return {
     setBase(g) { base = g; last = null; armed = true; },
@@ -78,8 +81,10 @@ export function makeWatcher(o = {}) {
       if (now - stillSince < HOLD) return 'settling';
       const fromBase = diff(g, base);
       if (fromBase < T_ITEM) { armed = true; last = null; return 'empty'; }   // table cleared: ready for next
-      if (armed && (!last || diff(g, last) > T_ITEM)) { last = g; armed = false; return 'capture'; }
-      if (last && diff(g, last) > T_ITEM) { last = g; return 'capture'; }     // swapped straight to a new item
+      if (now - lastAt < COOL) return 'holding';
+      if (armed && (!last || diff(g, last) > T_ITEM)) { last = g; armed = false; lastAt = now; return 'capture'; }
+      if (last && diff(g, last) > T_SWAP) { last = g; lastAt = now; return 'capture'; }     // swapped straight to a new item
+      if (last && diff(g, last) > T_ITEM) last = g;                                        // same item nudged: follow it, no new capture
       return 'holding';
     }
   };
@@ -264,8 +269,9 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
       const bc = await barcode;
       it.cert = bc || normCert(it.id_.cert_number); it.certSrc = bc ? 'barcode' : 'label';
       if (it.id_.description) it.id_.description = stripCert(it.id_.description);
-      if (it.cert && findCert) {
-        const where = findCert(it.cert);
+      if (it.cert) {
+        const twin = state.items.find(o => o !== it && o.cert === it.cert && !o.gone && o.status !== 'dup');
+        const where = twin ? (twin.added ? 'the sheet (scanned a moment ago)' : 'this scan list (scanned a moment ago)') : findCert && findCert(it.cert);
         if (where) { it.status = 'dup'; it.dup = where; paint(); return; }   // stop before paying for comps
       }
       const key = compKey(it.id_);
@@ -289,6 +295,10 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
   }
   function add(it) {
     if (it.added || !it.id_) return;
+    if (it.cert && !it.forceAdd) {
+      const where = findCert && findCert(it.cert);
+      if (where) { it.status = 'dup'; it.dup = where; paint(); return; }
+    }
     const est = it.comp && Number.isFinite(+it.comp.estimate) ? +it.comp.estimate : '';
     const res = onAdd({
       name: it.id_.name || '', desc: it.id_.description || '', qty: 1, cost: it.cost === '' ? '' : +it.cost, val: est, cert: it.cert || '', grader: it.id_.grader || '',
@@ -314,7 +324,7 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
         it.cert ? h('div', { class: 'note' }, `${I.grader ? I.grader + ' ' : ''}cert ${it.cert}`, h('span', { style: 'color:#94A3B8' }, it.certSrc === 'barcode' ? ' · from the barcode' : ' · read off the label, check it')) : null,
         it.status === 'dup' ? h('div', { class: 'chk warn', style: 'padding:5px 8px' }, `This slab is already in ${it.dup}. Not added again.`) : null,
         it.status === 'dup' ? h('div', { class: 'row', style: 'gap:6px' },
-          h('button', { class: 'btn small', title: 'Use if the number was misread and this is a different slab', onclick: () => { it.status = 'ready'; paint(); } }, 'It\'s a different slab'),
+          h('button', { class: 'btn small', title: 'Use if the number was misread and this is a different slab', onclick: () => { it.status = 'ready'; it.forceAdd = true; paint(); } }, 'It\'s a different slab'),
           h('button', { class: 'btn small', onclick: () => { state.items = state.items.filter(x => x !== it); paint(); } }, 'Dismiss')) : null,
         comp ? h('div', { style: 'font-size:12.5px' },
           h('b', {}, money(comp.estimate)), comp.low || comp.high ? h('span', { class: 'note' }, ` range ${money(comp.low)}–${money(comp.high)}`) : null,

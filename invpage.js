@@ -1,8 +1,8 @@
 // SetShark Studio: Inventory page (stock table + auto-build a set). Uses the shared db from app.js.
-import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf } from './inventory.js?v=202612101056';
-import { pricing } from './app.js?v=202612101056';
-import { getPhoto } from './scan.js?v=202612101056';
-import { rollup } from './insights.js?v=202612101056';
+import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf } from './inventory.js?v=202612101059';
+import { pricing } from './app.js?v=202612101059';
+import { getPhoto } from './scan.js?v=202612101059';
+import { rollup } from './insights.js?v=202612101059';
 
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
