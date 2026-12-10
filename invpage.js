@@ -1,0 +1,207 @@
+// SetShark Studio: Inventory page (stock table + auto-build a set). Uses the shared db from app.js.
+import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf } from './inventory.js';
+import { pricing } from './app.js';
+import { getPhoto } from './scan.js';
+import { rollup } from './insights.js';
+
+const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
+const i0 = v => Math.max(0, Math.round(n(v)));
+const $ = x => (x < 0 ? '−$' : '$') + Math.round(Math.abs(x)).toLocaleString('en-US');
+const $2 = x => (x < 0 ? '−$' : '$') + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const csvCell = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+
+export function invPage(ctx) {
+  const { db, h, persist, toast } = ctx;
+  const inv = db.inv;
+  const U = ctx.ui; // per-page UI state kept by app.js between renders
+  U.sort = U.sort || 'name'; U.dir = U.dir || 1;
+  U.f = U.f || { q: '', cat: [], band: [], trait: [], stock: [], loc: [] };
+  U.ab = U.ab || { spots: 100, price: 25, hits: 10, chases: 3, st: 85, margin: 15, fee: 'coin', floorMix: 3, cats: null, useFilters: false, onlyFree: true, seed: 1 };
+
+  let S = stock(inv, db.sets);
+  const cats = [...new Set([...CATEGORIES, ...inv.order.map(id => inv.items[id].cat).filter(Boolean)])];
+
+  /* ---------- tiles ---------- */
+  const tiles = h('div', { class: 'invtiles' });
+  function paintTiles() {
+    S = stock(inv, db.sets);
+    const T = invTotals(inv, S);
+    tiles.replaceChildren(
+      tile('Items', T.items, 'different items'),
+      tile('On hand', T.units.toLocaleString(), 'units'),
+      tile('Cost on hand', $(T.cost), 'value ' + $(T.val)),
+      tile('Free to use', T.free.toLocaleString(), `${T.inSets.toLocaleString()} in sets${T.short ? ` · ${T.short} short` : ''}`, T.short ? 'neg' : ''));
+  }
+  const tile = (l, v, f, cls) => h('div', {}, h('div', { class: 'l' }, l), h('div', { class: 'v ' + (cls || '') }, String(v)), h('div', { class: 'l' }, f));
+
+  /* ---------- table ---------- */
+  const tbody = h('tbody');
+  const visible = () => {
+    const list = inv.order.map(id => inv.items[id]).filter(it => it && (!it.name || matches(it, S[it.id], U.f)) && (it.name || !anyFilter()));
+    const key = { name: it => (it.name || '').toLowerCase(), cat: it => (it.cat || '').toLowerCase(), onHand: it => S[it.id].onHand, free: it => S[it.id].free, cost: it => n(it.cost), val: it => n(it.val), added: it => -it.added }[U.sort];
+    if (key) list.sort((a, b) => { const x = key(a), y = key(b); return (x > y ? 1 : x < y ? -1 : 0) * U.dir; });
+    return list;
+  };
+  function paintRows() {
+    S = stock(inv, db.sets);
+    const list = visible();
+    tbody.replaceChildren(...list.map(row));
+    if (!inv.order.length) tbody.append(h('tr', {}, h('td', { colspan: 12, class: 'empty' }, 'No stock yet. Add items, scan them with the camera, or paste rows from a spreadsheet (Item, Description, Qty, Cost, Value).')));
+    else if (!list.length) tbody.append(h('tr', {}, h('td', { colspan: 12, class: 'empty' }, 'Nothing matches that search.')));
+  }
+  function row(it) {
+    const st = S[it.id];
+    const set = (k, v) => { it[k] = v; it.updated = Date.now(); persist(); };
+    const inp = (k, extra = {}) => h('input', { value: it[k] ?? '', 'aria-label': k, oninput: e => { set(k, e.target.value); if (k === 'cost' || k === 'val') paintTiles(); }, ...extra });
+    const free = h('td', { class: 'r ' + (st.free < 0 ? 'neg' : ''), title: st.free < 0 ? 'More of this is promised to sets than you have on hand.' : null }, String(st.free));
+    const img = h('img', { alt: '', class: 'thumb' });
+    if (it.photo) getPhoto(it.photo).then(src => { if (src) img.src = src; else img.remove(); }).catch(() => img.remove()); else img.remove();
+    return h('tr', { 'data-inv': it.id },
+      h('td', { class: 'ph' }, it.photo ? img : ''),
+      h('td', {}, inp('name', { placeholder: 'Item' })),
+      h('td', {}, inp('desc', { placeholder: 'Description / condition' })),
+      h('td', {}, inp('cat', { list: 'invcats', placeholder: '—' })),
+      h('td', {}, h('input', { class: 'r', value: st.onHand, inputmode: 'numeric', 'aria-label': 'On hand', title: st.sold ? `${st.sold} sold through sets so far` : null,
+        onchange: e => { const v = i0(e.target.value); set('qty', v + st.sold); paintRows(); paintTiles(); } })),
+      h('td', { class: 'r muted', title: st.sets.length ? 'In: ' + st.sets.join(', ') : null }, st.inSets ? String(st.inSets) : '—'),
+      free,
+      h('td', {}, inp('cost', { class: 'r', inputmode: 'decimal', placeholder: '$' })),
+      h('td', { title: it.comp && it.comp.estimate !== undefined ? `Comp ${$2(+it.comp.estimate || 0)}${it.comp.basis ? ' · ' + it.comp.basis : ''}` : null }, inp('val', { class: 'r', inputmode: 'decimal', placeholder: '$' })),
+      h('td', { title: (() => { const t = traitsOf({ ...it, tags: '' }); return t.length ? 'Detected: ' + t.join(', ') : null; })() }, inp('tags', { placeholder: 'tags, comma' })),
+      h('td', {}, inp('loc', { placeholder: 'Bin / box' })),
+      h('td', {}, h('button', { class: 'del', title: 'Delete item', onclick: () => {
+        if (st.inSets && !confirm(`${it.name} is in ${st.sets.join(', ')}. Delete it anyway? Those rows stay in the sets but stop counting against stock.`)) return;
+        if (!st.inSets && !confirm(`Delete ${it.name || 'this item'}?`)) return;
+        delete inv.items[it.id]; inv.order = inv.order.filter(x => x !== it.id);
+        for (const s of Object.values(db.sets)) for (const r of s.rows) if (r.invId === it.id) delete r.invId;
+        persist(true); paintRows(); paintTiles();
+      } }, '×')));
+  }
+  const th = (label, key, cls) => h('th', { class: (cls || '') + (key ? ' sortable' : '') + (U.sort === key ? ' on' : ''), onclick: key ? () => { if (U.sort === key) U.dir = -U.dir; else { U.sort = key; U.dir = key === 'name' || key === 'cat' ? 1 : -1; } ctx.render(); } : null },
+    label, U.sort === key ? (U.dir > 0 ? ' ▲' : ' ▼') : '');
+  const table = h('table', { class: 'grid invgrid' },
+    h('thead', {}, h('tr', { class: 'names' },
+      h('th', { style: 'width:44px' }), th('Item', 'name'), th('Description / condition'), th('Category', 'cat', 'w90'),
+      th('On hand', 'onHand', 'w70 r'), h('th', { class: 'w64 r' }, 'In sets'), th('Free', 'free', 'w64 r'), th('Cost each', 'cost', 'w80 r'), th('Value each', 'val', 'w80 r'), h('th', { class: 'w110' }, 'Tags'), h('th', { class: 'w90' }, 'Location'), h('th', { style: 'width:34px' }))),
+    tbody);
+  table.addEventListener('paste', e => {
+    const text = e.clipboardData && e.clipboardData.getData('text/plain');
+    if (!text || !/[\t\n]/.test(text.trim())) return;
+    e.preventDefault();
+    const rows = ctx.rowsFromTable(ctx.parseTable(text));
+    if (!rows.length) { toast('Nothing to paste.'); return; }
+    rows.forEach(r => addToInv(inv, { name: r.name, desc: r.desc, qty: i0(r.qty) || 1, cost: r.cost, val: r.val }));
+    persist(true); ctx.render(); toast(`Added ${rows.length} rows to inventory.`);
+  });
+
+  /* ---------- filters (built from what's in stock) ---------- */
+  function anyFilter() { const f = U.f; return !!(f.q || f.cat.length || f.band.length || f.trait.length || f.stock.length || f.loc.length); }
+  const filterNote = h('span', { class: 'note' });
+  function paintFilterNote() {
+    const shown = visible().filter(it => it.name).length, all = inv.order.filter(id => inv.items[id].name).length;
+    filterNote.replaceChildren(anyFilter() ? `Showing ${shown} of ${all} items · ` : '', anyFilter() ? h('a', { href: '#', onclick: e => { e.preventDefault(); U.f = { q: '', cat: [], band: [], trait: [], stock: [], loc: [] }; ctx.render(); } }, 'Clear filters') : '');
+  }
+  function filters() {
+    const F = filterOptions(inv, S);
+    const group = (key, label, opts) => opts.length < 2 && !U.f[key].length ? null : h('div', { class: 'fgroup' },
+      h('span', { class: 'flabel' }, label),
+      ...opts.map(([v, c]) => h('button', { class: 'chip' + (U.f[key].includes(v) ? ' on' : ''), onclick: () => {
+        U.f[key] = U.f[key].includes(v) ? U.f[key].filter(x => x !== v) : [...U.f[key], v];
+        ctx.render();
+      } }, v, h('span', { class: 'cnt' }, c))));
+    const groups = [group('cat', 'Category', F.cat), group('band', 'Value', F.band), group('trait', 'Traits & tags', F.trait), group('stock', 'Stock', F.stock), group('loc', 'Location', F.loc)].filter(Boolean);
+    return groups.length ? h('div', { class: 'filters' }, ...groups) : null;
+  }
+
+  /* ---------- toolbar ---------- */
+  const search = h('input', { class: 'txt', placeholder: 'Search stock', value: U.f.q, style: 'width:200px', oninput: e => { U.f.q = e.target.value; paintRows(); paintFilterNote(); } });
+  const toolbar = h('div', { class: 'row' },
+    h('b', { style: 'font-size:15px;margin-right:4px' }, 'Inventory'), search,
+    h('span', { style: 'flex:1' }),
+    h('button', { class: 'btn', onclick: () => { const it = newItem(); inv.items[it.id] = it; inv.order.unshift(it.id); U.sort = 'added'; U.f = { q: '', cat: [], band: [], trait: [], stock: [], loc: [] }; persist(); ctx.render(); setTimeout(() => { const el = document.querySelector(`tr[data-inv="${it.id}"] input`); if (el) el.focus(); }, 30); } }, '+ Add item'),
+    ctx.scanButton(),
+    h('button', { class: 'btn', onclick: () => ctx.pickFile('.csv,.tsv,.txt', text => {
+      const rows = ctx.rowsFromTable(ctx.parseTable(text));
+      if (!rows.length) { toast('Nothing to import in that file.'); return; }
+      rows.forEach(r => addToInv(inv, { name: r.name, desc: r.desc, qty: i0(r.qty) || 1, cost: r.cost, val: r.val }));
+      persist(true); ctx.render(); toast(`Imported ${rows.length} rows (matching items added to their quantity).`);
+    }) }, 'Import CSV'),
+    h('button', { class: 'btn', onclick: () => {
+      const head = ['Item', 'Description', 'Category', 'On hand', 'In sets', 'Free', 'Cost each', 'Value each', 'Location'];
+      const lines = [head.join(',')].concat(inv.order.map(id => { const it = inv.items[id], s = S[id]; return [it.name, it.desc, it.cat, s.onHand, s.inSets, s.free, it.cost, it.val, it.loc].map(csvCell).join(','); }));
+      ctx.download('SetShark-inventory-' + new Date().toISOString().slice(0, 10) + '.csv', lines.join('\n'), 'text/csv');
+    } }, 'Download CSV'));
+
+  /* ---------- auto-build ---------- */
+  const A = U.ab;
+  // Categories that actually have stock, biggest first; default to the biggest so a build doesn't mix categories.
+  const catCount = {};
+  for (const id of inv.order) { const it = inv.items[id]; if (it.name && it.cat) catCount[it.cat] = (catCount[it.cat] || 0) + Math.max(0, S[id].onHand); }
+  const stockCats = Object.keys(catCount).sort((a, b) => catCount[b] - catCount[a]);
+  if (!A.catPicked) A.cat = stockCats.length > 1 ? stockCats[0] : '';
+  const out = h('div');
+  const numIn = (k, label, w, extra = {}) => h('label', { class: 'lab abf' }, label, h('input', { class: 'txt', value: A[k], inputmode: 'decimal', style: `width:${w}`, oninput: e => { A[k] = e.target.value; }, ...extra }));
+  const feeBtn = (k, l) => h('button', { class: A.fee === k ? 'on' : '', onclick: e => { A.fee = k; e.target.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target)); } }, l);
+  function build(reshuffle) {
+    if (reshuffle) A.seed = (A.seed || 1) + 1;
+    const only = A.useFilters && anyFilter() ? new Set(visible().map(it => it.id)) : null;
+    const res = autoBuild(inv, db.sets, { ...A, only, cats: A.cat ? [A.cat] : [], spots: i0(A.spots), price: n(A.price), hits: i0(A.hits), chases: i0(A.chases), st: n(A.st), margin: n(A.margin), floorMix: i0(A.floorMix) });
+    U.built = res; paintBuilt();
+  }
+  function paintBuilt() {
+    const res = U.built;
+    if (!res) { out.replaceChildren(); return; }
+    if (!res.rows.length) { out.replaceChildren(...res.warn.map(w => h('div', { class: 'chk warn' }, w))); return; }
+    const set = { rows: res.rows.map(r => ({ ...r, sold: '', num: false, env: false })), fee: A.fee, st: A.st, margin: A.margin, spotPrice: A.price };
+    const P = pricing(set), t = P.t;
+    const at = P.at;
+    out.replaceChildren(
+      h('div', { class: 'built' },
+        h('div', {}, h('b', {}, `${t.spots} spots · ${t.hits} hits · ${t.chases} chases`), h('span', { class: 'note' }, t.hits ? ` · 1 in ${(t.spots / t.hits).toFixed(1)}` : '')),
+        h('div', { class: 'note' }, `Cost ${$(t.cost)} · value ${$(t.val)} · break-even ${$2(P.be)} at ${A.st}% sold`),
+        at ? h('div', {}, `At ${$2(n(A.price))}: `, h('b', { class: at.profit >= 0 ? 'pos' : 'neg' }, (at.profit >= 0 ? '+' : '') + $(at.profit)), ` profit (${Math.round(at.margin * 100)}%) if ${A.st}% sells`) : null,
+        h('div', { class: 'note' }, `Price for your ${A.margin}% goal: ${$2(P.target)}`)),
+      ...res.warn.map(w => h('div', { class: 'chk warn' }, w)),
+      h('table', { class: 'mini' }, ...res.rows.map(r => h('tr', {},
+        h('td', { class: 'tag t-' + r.type }, r.type), h('td', { class: 'r' }, r.qty + '×'), h('td', {}, r.name, r.desc ? h('span', { class: 'note' }, ' · ' + r.desc) : ''), h('td', { class: 'r' }, $(n(r.cost)))))),
+      h('div', { class: 'row', style: 'margin-top:8px' },
+        h('button', { class: 'btn primary', onclick: () => ctx.createSet(res, A) }, 'Open in set builder'),
+        h('button', { class: 'btn', onclick: () => build(true) }, 'Shuffle hits')));
+  }
+  // Guide from Insights: the odds of the sets you've watched as a buyer.
+  function oddsHint() {
+    const L = db.learn && db.learn.sets && db.learn.sets.length ? rollup(db.learn.sets) : null;
+    if (!L || !L.oneIn || L.spots < 50) return null;
+    const sug = Math.max(1, Math.round(i0(A.spots) / L.oneIn));
+    return h('div', { class: 'note', style: 'margin-top:6px' }, `Sets you've watched average ${L.oneIn < 10 ? L.oneIn.toFixed(1) : Math.round(L.oneIn)} spots per hit (${L.sets} sets): about ${sug} hits for ${i0(A.spots)} spots. `,
+      h('a', { href: '#', onclick: e => { e.preventDefault(); A.hits = sug; if (i0(A.chases) > sug) A.chases = Math.max(1, Math.round(sug / 4)); ctx.render(); } }, 'Use that'));
+  }
+  const ab = h('div', { class: 'card' },
+    h('h3', {}, 'Auto-build a set'),
+    h('div', { class: 'note', style: 'margin-bottom:8px' }, 'Picks hits, chases and floors from your stock to hit your price and profit goal.'),
+    h('div', { class: 'abgrid' },
+      numIn('spots', 'Spots', '70px'), numIn('price', 'Spot price $', '70px'),
+      numIn('hits', 'Hits (incl. chases)', '60px'), numIn('chases', 'Chases', '60px'),
+      numIn('st', 'Sells through %', '60px'), numIn('margin', 'Profit goal %', '60px'),
+      numIn('floorMix', 'Floor items to mix', '60px')),
+    oddsHint(),
+    h('div', { class: 'feeopts', style: 'margin:8px 0' }, feeBtn('coin', 'Coins & Money 4%'), feeBtn('std', 'Standard 8%')),
+    stockCats.length > 1 ? h('label', { class: 'lab abf', style: 'margin:4px 0' }, 'Build from',
+      h('select', { class: 'txt', onchange: e => { A.cat = e.target.value; A.catPicked = true; } }, h('option', { value: '' }, 'All categories'),
+        ...stockCats.map(c => h('option', { value: c, selected: A.cat === c ? true : null }, c)))) : null,
+    stockCats.length > 1 && !A.cat ? h('div', { class: 'note' }, 'Tip: Whatnot sets usually stay in one category (coins can\'t mix with cards or paper money).') : null,
+    h('label', { class: 'lab', style: 'margin:4px 0' }, h('input', { type: 'checkbox', checked: A.useFilters ? true : null, onchange: e => { A.useFilters = e.target.checked; } }), 'Only use items shown by the inventory filters'),
+    h('label', { class: 'lab', style: 'margin:6px 0' }, h('input', { type: 'checkbox', checked: A.onlyFree ? true : null, onchange: e => { A.onlyFree = e.target.checked; } }), 'Only stock not already in other sets'),
+    h('button', { class: 'btn primary', style: 'width:100%', onclick: () => build(false) }, 'Build it'),
+    h('div', { class: 'note', style: 'margin-top:6px' }, 'Hits are worth at least 1.2× the spot price, chases 3×, floors less than the spot price (by Value, or Cost when there\'s no value).'),
+    out);
+
+  paintTiles(); paintRows(); paintBuilt(); paintFilterNote();
+  return h('div', { class: 'wrap' },
+    h('div', { class: 'main' }, toolbar, tiles, filters(), filterNote, ctx.scanArea(), h('div', { class: 'sheet' }, table),
+      h('datalist', { id: 'invcats' }, ...cats.map(c => h('option', { value: c }))),
+      h('div', { class: 'note' }, 'On hand goes down by itself as Sold is filled in on sets (typed or from the live tool). Free = on hand minus what unfinished sets still hold. Paste rows from a spreadsheet straight into the table.')),
+    h('div', { class: 'side' }, ab));
+}
+
+export { guessCat };

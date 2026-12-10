@@ -1,0 +1,269 @@
+// SetShark Studio inventory: pure logic (stock, reservations, auto-build). No DOM here.
+//
+// Stock model: item.qty = units received in total. Sets link rows to items with row.invId.
+//   sold   = sum of Sold on every linked row (any set, finished or not)
+//   onHand = qty − sold
+//   inSets = sum of (row qty − sold) on linked rows of sets that aren't finished
+//   free   = onHand − inSets  (can go negative: more promised to sets than you have)
+// So Sold counts typed in the set builder or applied from the live tool update stock with no extra step.
+
+export const CATEGORIES = ['Coins', 'Bullion', 'Currency', 'Cards', 'Other'];
+const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
+const i0 = v => Math.max(0, Math.round(n(v)));
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+export const keyOf = (name, desc) => ((name || '') + '|' + (desc || '')).toLowerCase().replace(/\s+/g, ' ').trim();
+
+export function emptyInv() { return { items: {}, order: [] }; }
+export function newItem(d = {}) {
+  const t = Date.now();
+  return { id: uid(), name: '', desc: '', cat: '', tags: '', qty: 0, cost: '', val: '', loc: '', notes: '', photo: null, comp: null, added: t, updated: t, ...d };
+}
+
+export function stock(inv, sets) {
+  const out = {};
+  for (const id of inv.order) out[id] = { sold: 0, inSets: 0, sets: [] };
+  for (const s of Object.values(sets || {})) {
+    for (const r of s.rows || []) {
+      const st = r.invId && out[r.invId];
+      if (!st) continue;
+      const q = i0(r.qty), sold = Math.min(i0(r.sold), q);
+      st.sold += sold;
+      if (!s.done) { st.inSets += q - sold; if (q - sold > 0 && !st.sets.includes(s.name)) st.sets.push(s.name); }
+    }
+  }
+  for (const id of inv.order) {
+    const it = inv.items[id], st = out[id];
+    st.onHand = i0(it.qty) - st.sold;
+    st.free = st.onHand - st.inSets;
+  }
+  return out;
+}
+
+export function invTotals(inv, st) {
+  const t = { items: 0, units: 0, cost: 0, val: 0, free: 0, inSets: 0, short: 0 };
+  for (const id of inv.order) {
+    const it = inv.items[id], s = st[id];
+    if (!it || (!it.name && !i0(it.qty))) continue;
+    t.items++;
+    const u = Math.max(0, s.onHand);
+    t.units += u; t.cost += u * n(it.cost); t.val += u * (n(it.val) || n(it.cost));
+    t.free += Math.max(0, s.free); t.inSets += s.inSets;
+    if (s.free < 0) t.short++;
+  }
+  return t;
+}
+
+// Add a scanned (or typed) item: same name + description adds to that item's quantity.
+export function addToInv(inv, d) {
+  const k = keyOf(d.name, d.desc);
+  const hit = inv.order.map(id => inv.items[id]).find(it => keyOf(it.name, it.desc) === k && k !== '|');
+  if (hit) {
+    const add = i0(d.qty) || 1, had = i0(hit.qty);
+    if (d.cost !== '' && d.cost !== undefined && d.cost !== null) {
+      // Average the cost over everything received, so true-cost purchases blend in correctly.
+      hit.cost = hit.cost === '' || !had ? n(d.cost) : Math.round(((had * n(hit.cost)) + add * n(d.cost)) / (had + add) * 100) / 100;
+    }
+    hit.qty = had + add;
+    if (hit.val === '' && d.val !== '' && d.val !== undefined) hit.val = d.val;
+    if (!hit.photo && d.photo) hit.photo = d.photo;
+    if (d.comp) hit.comp = d.comp;
+    hit.updated = Date.now();
+    return { item: hit, merged: true };
+  }
+  const it = newItem({ name: d.name || '', desc: d.desc || '', cat: d.cat || guessCat(d.name + ' ' + (d.desc || '')), qty: i0(d.qty) || 1, cost: d.cost ?? '', val: d.val ?? '', photo: d.photo || null, comp: d.comp || null });
+  inv.items[it.id] = it; inv.order.unshift(it.id);
+  return { item: it, merged: false };
+}
+
+export function guessCat(t) {
+  t = String(t || '').toLowerCase();
+  if (/\b(note|bill|currency|certificate|federal reserve)\b/.test(t)) return 'Currency';
+  if (/\b(bar|round|oz|bullion|ingot)\b/.test(t) && !/\b(proof|ms\d|pf\d|pr\d|pcgs|ngc)\b/.test(t)) return 'Bullion';
+  if (/\b(cent|penny|nickel|dime|quarter|half|dollar|eagle|morgan|peace|coin|maple|libertad|krugerrand|sovereign)\b/.test(t)) return 'Coins';
+  if (/\b(card|psa|bgs|cgc|pokemon|pokémon|rookie|tcg)\b/.test(t)) return 'Cards';
+  return '';
+}
+
+/* ---------- filters built from the stock itself ----------
+ Only traits that some item actually has are offered, so a coin seller and a card seller see different filters. */
+const TRAITS = [
+  ['Graded', /\b(pcgs|ngc|anacs|icg|cac|psa|bgs|beckett|cgc|sgc|tag)\b|\bslab(bed)?\b|\bgraded\b/i],
+  ['Proof', /\bproof\b|\bpf\s?\d{2}|\bpr\s?\d{2}|reverse proof/i],
+  ['Gold', /\bgold\b/i], ['Silver', /\bsilver\b/i], ['Platinum', /\bplatinum\b/i], ['Palladium', /\bpalladium\b/i], ['Copper', /\bcopper\b/i],
+  ['Sealed', /\bsealed\b|\bbooster\b|\betb\b|elite trainer|\bbox\b|\bpack\b|\btin\b/i],
+  ['Autograph', /\bauto(graph)?\b|\bsigned\b/i], ['Rookie', /\brookie\b|\brc\b/i], ['Numbered', /\bnumbered\b|\bserial(ed)?\b/i],
+  ['Bullion', /\bbullion\b|\bbar\b|\bround\b|\bingot\b/i]
+];
+const GRADERS = ['PCGS', 'NGC', 'ANACS', 'ICG', 'CAC', 'PSA', 'BGS', 'CGC', 'SGC'];
+export function traitsOf(it) {
+  const t = `${it.name || ''} ${it.desc || ''}`;
+  const out = TRAITS.filter(([, rx]) => rx.test(t)).map(([k]) => k);
+  for (const g of GRADERS) if (new RegExp('\\b' + g + '\\b', 'i').test(t)) out.push(g);
+  if (!out.includes('Graded') && /\braw\b|\bungraded\b/i.test(t)) out.push('Raw');
+  for (const tag of String(it.tags || '').split(',').map(x => x.trim()).filter(Boolean)) if (!out.includes(tag)) out.push(tag);
+  return out;
+}
+export const BANDS = [[0, 5, 'Under $5'], [5, 20, '$5–20'], [20, 50, '$20–50'], [50, 100, '$50–100'], [100, 250, '$100–250'], [250, 1000, '$250–1,000'], [1000, Infinity, '$1,000+']];
+export const valueOf = it => n(it.val) || n(it.cost);
+export const bandOf = it => { const v = valueOf(it); if (!v) return 'No value'; const b = BANDS.find(([lo, hi]) => v >= lo && v < hi); return b ? b[2] : 'No value'; };
+export const STOCK_STATES = ['Free to use', 'In sets', 'Short', 'Out of stock'];
+export function stockStates(st) {
+  const out = [];
+  if (st.free > 0) out.push('Free to use');
+  if (st.inSets > 0) out.push('In sets');
+  if (st.free < 0) out.push('Short');
+  if (st.onHand <= 0) out.push('Out of stock');
+  return out;
+}
+// What each filter group can offer, with counts, from the current stock.
+export function filterOptions(inv, st) {
+  const groups = { cat: new Map(), band: new Map(), trait: new Map(), stock: new Map(), loc: new Map() };
+  const bump = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+  for (const id of inv.order) {
+    const it = inv.items[id]; if (!it || !it.name) continue;
+    bump(groups.cat, it.cat || 'Uncategorized');
+    bump(groups.band, bandOf(it));
+    traitsOf(it).forEach(t => bump(groups.trait, t));
+    stockStates(st[id]).forEach(s => bump(groups.stock, s));
+    if (it.loc) bump(groups.loc, it.loc);
+  }
+  const bandOrder = [...BANDS.map(b => b[2]), 'No value'];
+  return {
+    cat: [...groups.cat].sort((a, b) => b[1] - a[1]),
+    band: [...groups.band].sort((a, b) => bandOrder.indexOf(a[0]) - bandOrder.indexOf(b[0])),
+    trait: [...groups.trait].sort((a, b) => b[1] - a[1]),
+    stock: STOCK_STATES.filter(s => groups.stock.has(s)).map(s => [s, groups.stock.get(s)]),
+    loc: [...groups.loc].sort((a, b) => a[0].localeCompare(b[0]))
+  };
+}
+// f = {q, cat:[], band:[], trait:[], stock:[], loc:[]}: OR within a group, AND across groups.
+export function matches(it, st, f) {
+  if (!it) return false;
+  const q = (f.q || '').toLowerCase().trim();
+  if (q && !(`${it.name} ${it.desc} ${it.cat} ${it.loc} ${it.tags || ''}`).toLowerCase().includes(q)) return false;
+  if (f.cat && f.cat.length && !f.cat.includes(it.cat || 'Uncategorized')) return false;
+  if (f.band && f.band.length && !f.band.includes(bandOf(it))) return false;
+  if (f.trait && f.trait.length) { const t = traitsOf(it); if (!f.trait.some(x => t.includes(x))) return false; }
+  if (f.stock && f.stock.length) { const s = stockStates(st); if (!f.stock.some(x => s.includes(x))) return false; }
+  if (f.loc && f.loc.length && !f.loc.includes(it.loc)) return false;
+  return true;
+}
+
+// Fold a deleted set's sold counts into stock so on-hand doesn't jump back up.
+export function bakeSold(inv, set) {
+  for (const r of set.rows || []) {
+    const it = r.invId && inv.items[r.invId];
+    if (it) it.qty = Math.max(0, i0(it.qty) - Math.min(i0(r.sold), i0(r.qty)));
+  }
+}
+
+/* ---------------- auto-build ----------------
+ opts: spots, price, fee ('coin'|'std'), st (sell-through %), margin (profit goal %), hits, chases,
+       cats (array or empty = all), onlyFree (bool), seed (number, for Shuffle)
+ Budget: cost the set may recover so that, at this spot price and sell-through, profit ≥ goal.
+   sold = spots × st;  net = sold × (price × keep − 0.30);  recover ≤ net / (1 + goal)
+   recover = all hits' cost + cost of the floors that sell (unsold floors go back to stock).
+ Floors: cheapest stock worth less than the spot price. Hits: worth ≥ 1.2× price; chases: worth ≥ 3× price.
+ Hits are picked to use the hit budget evenly (chases get up to 60% of it), never overspending. */
+export const PROC_PCT = 0.029, PROC_FIX = 0.30, FEES = { coin: 0.04, std: 0.08 };
+
+function rng(seed) { let a = (seed >>> 0) || 1; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; }
+
+export function autoBuild(inv, sets, opts) {
+  const o = { spots: 100, price: 25, fee: 'coin', st: 85, margin: 15, hits: 10, chases: 3, floorMix: 3, cats: [], only: null, onlyFree: true, seed: 1, ...opts };
+  const rand = rng(o.seed);
+  const spots = i0(o.spots), price = n(o.price), hitsWanted = Math.min(i0(o.hits), spots), chasesWanted = Math.min(i0(o.chases), hitsWanted);
+  const warn = [];
+  if (!spots || !price) return { rows: [], warn: ['Enter spots and a spot price.'] };
+  const keep = 1 - (FEES[o.fee] ?? 0.04) - PROC_PCT;
+  const st = Math.min(100, Math.max(1, n(o.st) || 100)) / 100;
+  const sold = Math.max(1, Math.round(spots * st));
+  const net = sold * (price * keep - PROC_FIX);
+  const budget = net / (1 + n(o.margin) / 100);
+
+  const S = stock(inv, sets);
+  const pool = inv.order.map(id => inv.items[id]).filter(it => it && it.name && (!o.cats.length || o.cats.includes(it.cat || 'Other')) && (!o.only || o.only.has(it.id)))
+    .map(it => ({ it, cost: n(it.cost), val: n(it.val) || n(it.cost), left: Math.max(0, o.onlyFree ? S[it.id].free : S[it.id].onHand) }))
+    .filter(x => x.left > 0 && (x.cost > 0 || x.val > 0));
+  if (!pool.length) return { rows: [], warn: ['No stock to build from. Add items with a cost or value first' + (o.cats.length || o.only ? ', or loosen the filters.' : '.')] };
+
+  // Floors first: cheapest items worth less than the spot price.
+  const floorsWanted = spots - hitsWanted;
+  const floorPool = pool.filter(x => x.val < price).sort((a, b) => a.cost - b.cost || b.left - a.left);
+  const take = new Map(); // id -> {qty, type}
+  const put = (x, type, q) => { const k = x.it.id + ':' + type; const t = take.get(k) || { x, type, qty: 0 }; t.qty += q; take.set(k, t); x.left -= q; };
+  // Spread floors over the cheapest few items (floorMix), then top up from the next cheapest.
+  let floorsGot = 0;
+  const mix = floorPool.slice(0, Math.max(1, i0(o.floorMix) || 1));
+  let need = floorsWanted;
+  for (let k = 0; k < mix.length && need > 0; k++) {
+    const share = Math.ceil(need / (mix.length - k));
+    const q = Math.min(mix[k].left, share);
+    if (q > 0) { put(mix[k], 'Floor', q); floorsGot += q; need -= q; }
+  }
+  for (const x of floorPool) {
+    if (floorsGot >= floorsWanted) break;
+    const q = Math.min(x.left, floorsWanted - floorsGot);
+    if (q > 0) { put(x, 'Floor', q); floorsGot += q; }
+  }
+  if (floorsGot < floorsWanted) warn.push(`Only ${floorsGot} floor items worth under $${price} are available; ${floorsWanted - floorsGot} spots are short.`);
+  const floorUnits = [...take.values()].filter(t => t.type === 'Floor');
+  const floorCost = floorUnits.reduce((a, t) => a + t.qty * t.x.cost, 0);
+  const avgFloor = floorsGot ? floorCost / floorsGot : 0;
+  const floorsSold = Math.max(0, Math.min(floorsGot, sold - hitsWanted));
+  let hitBudget = budget - floorsSold * avgFloor;
+  if (hitBudget <= 0) warn.push('Floors alone use up the budget at this price. Raise the spot price, lower the profit goal or use cheaper floors.');
+
+  // Hits and chases within the budget.
+  const units = () => pool.filter(x => x.left > 0);
+  const pick = (cands, target, maxCost) => {
+    const ok = cands.filter(x => x.cost <= maxCost + 1e-9);
+    if (!ok.length) return null;
+    ok.sort((a, b) => Math.abs(a.cost - target) - Math.abs(b.cost - target) || b.val - a.val);
+    return ok[Math.min(ok.length - 1, Math.floor(rand() * Math.min(3, ok.length)))];
+  };
+  let remaining = Math.max(0, hitBudget), left = hitsWanted;
+  const minCost = () => { const c = units().filter(x => x.val >= price).map(x => x.cost); return c.length ? Math.min(...c) : 0; };
+  let chasesGot = 0, hitsGot = 0;
+  const chaseShare = Math.max(0, hitBudget) * 0.6;
+  for (let k = 0; k < chasesWanted; k++) {
+    const maxCost = remaining - (left - 1) * minCost();
+    const cands = units().filter(x => x.val >= price * 3);
+    const x = pick(cands.length ? cands : units().filter(x => x.val >= price * 1.2), chaseShare / chasesWanted, maxCost);
+    if (!x) break;
+    put(x, 'Chase', 1); remaining -= x.cost; left--; chasesGot++;
+  }
+  if (chasesGot < chasesWanted) warn.push(`Only ${chasesGot} of ${chasesWanted} chases fit the budget or stock.`);
+  for (let k = left; k > 0; k--) {
+    const maxCost = remaining - (k - 1) * minCost();
+    let cands = units().filter(x => x.val >= price * 1.2);
+    if (!cands.length) cands = units().filter(x => x.val >= price);
+    // Keep chase items as chases only (one row per item reads cleaner on Whatnot), unless nothing else fits.
+    const notChase = cands.filter(x => !take.has(x.it.id + ':Chase'));
+    if (notChase.some(x => x.cost <= maxCost + 1e-9)) cands = notChase;
+    const x = pick(cands, remaining / k, maxCost);
+    if (!x) break;
+    put(x, 'Hit', 1); remaining -= x.cost; hitsGot++;
+  }
+  const short = hitsWanted - chasesGot - hitsGot;
+  if (short > 0) warn.push(`${short} hit${short > 1 ? 's' : ''} didn't fit the budget or stock. Lower the hit count, raise the price or add stock.`);
+
+  if (hitBudget > 0 && remaining > hitBudget * 0.2 && remaining > price) warn.push(`$${Math.round(remaining)} of the hit budget is unused (not enough pricier stock). Add hits, or the set will run above your profit goal.`);
+  // Short on hits: fill with more floors so the spot count stays right.
+  let spare = spots - floorsGot - chasesGot - hitsGot;
+  for (const x of floorPool) { if (spare <= 0) break; const q = Math.min(x.left, spare); if (q > 0) { put(x, 'Floor', q); spare -= q; } }
+
+  const order = { Chase: 0, Hit: 1, Floor: 2 };
+  // One row per item: if an item ended up under two types, it goes under the higher one.
+  const byItem = new Map();
+  for (const t of take.values()) {
+    if (!t.qty) continue;
+    const b = byItem.get(t.x.it.id);
+    if (!b) byItem.set(t.x.it.id, { ...t });
+    else { b.qty += t.qty; if (order[t.type] < order[b.type]) b.type = t.type; }
+  }
+  const rows = [...byItem.values()]
+    .sort((a, b) => order[a.type] - order[b.type] || b.x.val - a.x.val)
+    .map(t => ({ invId: t.x.it.id, name: t.x.it.name, desc: t.x.it.desc, qty: t.qty, cost: t.x.it.cost === '' ? '' : n(t.x.it.cost), val: t.x.it.val === '' ? '' : n(t.x.it.val), type: t.type }));
+  return { rows, warn, budget, hitBudget, opts: o };
+}

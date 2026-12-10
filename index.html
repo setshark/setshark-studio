@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>SetShark Studio</title>
+<link rel="icon" href="https://setshark.app/icon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<div id="gate" class="gate">
+  <div class="gatecard">
+    <div style="display:flex;align-items:center;gap:10px">
+      <div class="logo" style="background:#0F1B33"><i></i></div>
+      <h1 class="brand">SetShark Studio</h1>
+    </div>
+    <p class="note" id="gmsg" style="margin:0">Checking your sign-in…</p>
+    <div id="gform" class="hidden" style="display:flex;flex-direction:column;gap:10px">
+      <button class="btn primary" id="gbtn" type="button">Sign in with Google</button>
+      <div class="or">or</div>
+      <form id="pform" style="display:flex;flex-direction:column;gap:8px">
+        <label class="lab" for="pemail">Email</label>
+        <input class="txt" id="pemail" type="email" autocomplete="username" required>
+        <label class="lab" for="ppass">Password</label>
+        <input class="txt" id="ppass" type="password" autocomplete="current-password" required>
+        <button class="btn" type="submit">Sign in</button>
+      </form>
+    </div>
+    <div id="gdenied" class="hidden" style="display:flex;flex-direction:column;gap:10px">
+      <button class="btn" id="gout" type="button">Sign out and use another account</button>
+    </div>
+    <div class="gerr" id="gerr" role="alert"></div>
+  </div>
+</div>
+<div id="app" class="hidden"></div>
+
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
+import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js';
+import { start } from './app.js';
+
+// Studio access while in testing. Firebase web config isn't secret.
+const ALLOWED = ['hello@setshark.app'];
+
+const app = initializeApp({
+  apiKey: 'AIzaSyB7PYzNW1opjbjbysp63AbkjW_bjiQzKJQ',
+  authDomain: 'setshark-7c145.firebaseapp.com',
+  projectId: 'setshark-7c145',
+  appId: '1:788779450444:web:c25a20890089cdef34b4e9'
+});
+const auth = getAuth(app);
+const fns = getFunctions(app, 'us-central1');
+const call = (name, timeout) => httpsCallable(fns, name, { timeout });
+const fnError = e => {
+  const c = (e && e.code) || '';
+  if (c.endsWith('resource-exhausted')) return new Error('Daily scan limit reached. It resets tomorrow.');
+  if (c.endsWith('permission-denied') || c.endsWith('unauthenticated')) return new Error('Your account can\'t use the scanner.');
+  if (c.endsWith('not-found') || c.endsWith('unavailable')) return new Error('The scanner service isn\'t switched on yet.');
+  return new Error((e && e.message) || 'The scanner service had a problem. Try again.');
+};
+const api = {
+  async identify(dataUrl) { try { return (await call('studioIdentify', 60000)({ image: dataUrl })).data; } catch (e) { throw fnError(e); } },
+  async comps(item) { try { return (await call('studioComps', 120000)({ item })).data; } catch (e) { throw fnError(e); } }
+};
+const $ = id => document.getElementById(id);
+const show = (id, on) => $(id).classList.toggle('hidden', !on);
+const err = m => { $('gerr').textContent = m || ''; };
+
+const friendly = e => ({
+  'auth/invalid-credential': 'That email and password don’t match.',
+  'auth/wrong-password': 'That email and password don’t match.',
+  'auth/user-not-found': 'That email and password don’t match.',
+  'auth/too-many-requests': 'Too many tries. Wait a minute and try again.',
+  'auth/network-request-failed': 'Couldn’t reach the server. Check your connection.',
+  'auth/popup-blocked': 'Your browser blocked the Google window. Allow pop-ups for this site and try again.',
+  'auth/popup-closed-by-user': 'The Google window was closed before signing in.',
+  'auth/cancelled-popup-request': 'The Google window was closed before signing in.',
+  'auth/unauthorized-domain': 'Sign-in isn’t switched on for studio.setshark.app yet.'
+})[e && e.code] || 'Couldn’t sign in. Try again.';
+
+let started = false;
+onAuthStateChanged(auth, user => {
+  err('');
+  if (!user) {
+    $('gmsg').textContent = 'Sign in with your SetShark account.';
+    show('gform', true); show('gdenied', false); show('gate', true); show('app', false);
+    return;
+  }
+  const email = (user.email || '').toLowerCase();
+  const viaGoogle = user.providerData.some(p => p.providerId === 'google.com');
+  if (!ALLOWED.includes(email) || !(user.emailVerified || viaGoogle)) {
+    $('gmsg').textContent = `${user.email || 'This account'} doesn’t have Studio access yet.`;
+    show('gform', false); show('gdenied', true); show('gate', true); show('app', false);
+    return;
+  }
+  show('gate', false); show('app', true);
+  if (!started) {
+    started = true;
+    start($('app'), { user: user.email, onSignOut: () => signOut(auth), api });
+  }
+});
+
+$('gbtn').addEventListener('click', async () => {
+  err('');
+  try { await signInWithPopup(auth, new GoogleAuthProvider().setCustomParameters({ prompt: 'select_account' })); }
+  catch (e) { err(friendly(e)); }
+});
+$('pform').addEventListener('submit', async ev => {
+  ev.preventDefault(); err('');
+  try { await signInWithEmailAndPassword(auth, $('pemail').value.trim(), $('ppass').value); }
+  catch (e) { err(friendly(e)); }
+});
+$('gout').addEventListener('click', () => signOut(auth));
+</script>
+</body>
+</html>

@@ -1,0 +1,269 @@
+// SetShark Studio: camera scanner. Place an item in frame; when the picture holds still and differs
+// from the empty table (and from the last item), it captures, identifies it, finds sold comps and adds a row.
+// The api object is supplied by index.html (Firebase callables); this file makes no network calls itself.
+
+const PHOTO_DB = 'ssStudioPhotos';
+const COMP_CACHE = 'ssStudio.compCache';
+const COMP_TTL = 30 * 24 * 3600 * 1000;
+
+/* ---------- photos in IndexedDB (localStorage is too small for images) ---------- */
+let dbp = null;
+function photoDb() {
+  if (dbp) return dbp;
+  dbp = new Promise((res, rej) => {
+    try {
+      const r = indexedDB.open(PHOTO_DB, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('photos');
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    } catch (e) { rej(e); }
+  });
+  return dbp;
+}
+export async function savePhoto(id, dataUrl) {
+  try {
+    const db = await photoDb();
+    await new Promise((res, rej) => { const tx = db.transaction('photos', 'readwrite'); tx.objectStore('photos').put(dataUrl, id); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+    return true;
+  } catch { return false; }
+}
+export async function getPhoto(id) {
+  try {
+    const db = await photoDb();
+    return await new Promise(res => { const q = db.transaction('photos').objectStore('photos').get(id); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); });
+  } catch { return null; }
+}
+
+/* ---------- comp cache (same item scanned again costs nothing) ---------- */
+function cacheGet(key) {
+  try { const c = JSON.parse(localStorage.getItem(COMP_CACHE) || '{}')[key]; return c && Date.now() - c.at < COMP_TTL ? c.v : null; } catch { return null; }
+}
+function cachePut(key, v) {
+  try {
+    const all = JSON.parse(localStorage.getItem(COMP_CACHE) || '{}');
+    all[key] = { at: Date.now(), v };
+    const keys = Object.keys(all); if (keys.length > 400) keys.sort((a, b) => all[a].at - all[b].at).slice(0, keys.length - 400).forEach(k => delete all[k]);
+    localStorage.setItem(COMP_CACHE, JSON.stringify(all));
+  } catch { /* ignore */ }
+}
+export const compKey = it => (it.search_query || `${it.name} ${it.description || ''}`).toLowerCase().replace(/\s+/g, ' ').trim();
+
+/* ---------- motion / stillness detection on a tiny grayscale copy ---------- */
+export const SMALL_W = 64, SMALL_H = 48;
+export function grayFrom(ctx) {
+  const d = ctx.getImageData(0, 0, SMALL_W, SMALL_H).data;
+  const g = new Float32Array(SMALL_W * SMALL_H);
+  for (let i = 0, j = 0; i < d.length; i += 4, j++) g[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  return g;
+}
+// Share of pixels that changed by more than 22 levels (0..1). Robust to small lighting flicker.
+export function diff(a, b) {
+  if (!a || !b) return 1;
+  let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 22) n++;
+  return n / a.length;
+}
+// State machine, exported for tests. Feed one tiny frame at a time; returns 'capture' when it's time.
+export function makeWatcher(o = {}) {
+  const T_ITEM = o.itemThreshold ?? 0.035;   // differs from empty table / last item
+  const T_STILL = o.stillThreshold ?? 0.012; // frame-to-frame movement allowed while "still"
+  const HOLD = o.holdMs ?? 700;
+  let base = null, last = null, prev = null, stillSince = 0, armed = true;
+  return {
+    setBase(g) { base = g; last = null; armed = true; },
+    hasBase: () => !!base,
+    feed(g, now) {
+      if (!base) { base = g; prev = g; return 'idle'; }
+      const moving = diff(g, prev) > T_STILL; prev = g;
+      if (moving) { stillSince = now; return 'moving'; }
+      if (now - stillSince < HOLD) return 'settling';
+      const fromBase = diff(g, base);
+      if (fromBase < T_ITEM) { armed = true; last = null; return 'empty'; }   // table cleared: ready for next
+      if (armed && (!last || diff(g, last) > T_ITEM)) { last = g; armed = false; return 'capture'; }
+      if (last && diff(g, last) > T_ITEM) { last = g; return 'capture'; }     // swapped straight to a new item
+      return 'holding';
+    }
+  };
+}
+
+/* ---------- UI ---------- */
+export function mountScan(host, { api, onAdd, toast, h }) {
+  const state = { stream: null, timer: null, watcher: makeWatcher(), items: [], auto: true, autoAdd: localStorage.getItem('ssStudio.autoAdd') !== '0', devices: [], deviceId: localStorage.getItem('ssStudio.cam') || '', compMode: localStorage.getItem('ssStudio.compMode') || 'auto', lastAdded: null };
+  const video = h('video', { playsinline: true, muted: true, autoplay: true, style: 'width:100%;border-radius:10px;background:#0F1B33;aspect-ratio:4/3;object-fit:cover' });
+  const small = document.createElement('canvas'); small.width = SMALL_W; small.height = SMALL_H;
+  const sctx = small.getContext('2d', { willReadFrequently: true });
+  const statusEl = h('div', { class: 'note', 'aria-live': 'polite' }, 'Camera off.');
+  const meter = h('div', { style: 'height:6px;border-radius:3px;background:#EAF2FC;overflow:hidden' }, h('div', { 'data-m': true, style: 'height:100%;width:0;background:#14B8A6;transition:width .15s' }));
+  const tray = h('div', { style: 'display:flex;flex-direction:column;gap:8px' });
+  const camSel = h('select', { class: 'txt', 'aria-label': 'Camera', onchange: e => { state.deviceId = e.target.value; localStorage.setItem('ssStudio.cam', state.deviceId); startCam(); } });
+  const startBtn = h('button', { class: 'btn primary', onclick: () => state.stream ? stopCam() : startCam() }, 'Start camera');
+  const capBtn = h('button', { class: 'btn', onclick: () => capture('manual') }, 'Capture now (space)');
+  const baseBtn = h('button', { class: 'btn', onclick: () => { const g = tiny(); if (g) { state.watcher.setBase(g); say('Empty table saved. Place an item.'); } } }, 'Table is empty');
+  const autoChk = h('label', { class: 'lab' }, h('input', { type: 'checkbox', checked: true, onchange: e => { state.auto = e.target.checked; say(state.auto ? 'Auto-capture on.' : 'Auto-capture off. Use Capture now.'); } }), 'Auto-capture');
+  const addChk = h('label', { class: 'lab', title: 'Add each identified item to the sheet without waiting for you' }, h('input', { type: 'checkbox', checked: state.autoAdd ? true : null, onchange: e => { state.autoAdd = e.target.checked; localStorage.setItem('ssStudio.autoAdd', e.target.checked ? '1' : '0'); } }), 'Add rows automatically');
+  const compSel = h('select', { class: 'txt', 'aria-label': 'When to look up comps', onchange: e => { state.compMode = e.target.value; localStorage.setItem('ssStudio.compMode', state.compMode); } },
+    [['auto', 'Comps: automatic for new items'], ['tap', 'Comps: only when I tap']].map(([v, l]) => h('option', { value: v, selected: state.compMode === v ? true : null, text: l })));
+  const sameBtn = h('button', { class: 'btn', title: 'Add one more of the last item without a photo or AI (free). Key: R', onclick: () => sameAsLast() }, 'Same as last +1 (R)');
+  const upload = h('button', { class: 'btn small', onclick: () => {
+    const inp = h('input', { type: 'file', accept: 'image/*', multiple: true, style: 'display:none' });
+    inp.addEventListener('change', async () => { for (const f of inp.files) await fromFile(f); inp.remove(); });
+    document.body.append(inp); inp.click();
+  } }, 'Or upload photos');
+
+  host.replaceChildren(h('div', { class: 'card scangrid' },
+    h('div', { style: 'display:flex;flex-direction:column;gap:8px' },
+      h('h3', { style: 'margin:0' }, 'Scan items'),
+      video, meter, statusEl,
+      h('div', { class: 'row' }, startBtn, camSel),
+      h('div', { class: 'row' }, capBtn, sameBtn, baseBtn, upload),
+      h('div', { class: 'row' }, autoChk, addChk, compSel),
+      h('div', { class: 'note' }, 'Place one item at a time on a plain background, label facing up. It captures once the item is still, then you swap in the next. Slab labels read best filling a third of the frame.')),
+    h('div', { style: 'display:flex;flex-direction:column;gap:8px;min-width:0' },
+      h('div', { class: 'row' }, h('h3', { style: 'margin:0;flex:1' }, 'Scanned'), h('button', { class: 'btn small', onclick: () => { state.items = state.items.filter(i => !i.added && !i.gone); paint(); } }, 'Clear added')),
+      tray)));
+
+  function say(m) { statusEl.textContent = m; }
+  function tiny() {
+    if (!video.videoWidth) return null;
+    sctx.drawImage(video, 0, 0, SMALL_W, SMALL_H);
+    return grayFrom(sctx);
+  }
+  async function listCams() {
+    try {
+      const all = await navigator.mediaDevices.enumerateDevices();
+      state.devices = all.filter(d => d.kind === 'videoinput');
+      camSel.replaceChildren(...state.devices.map((d, i) => h('option', { value: d.deviceId, selected: d.deviceId === state.deviceId ? true : null, text: d.label || `Camera ${i + 1}` })));
+    } catch { /* ignore */ }
+  }
+  async function startCam() {
+    stopCam(true);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { say('This browser can\'t use a camera here. Use Upload photos.'); return; }
+    try {
+      const v = state.deviceId ? { deviceId: { exact: state.deviceId } } : { facingMode: { ideal: 'environment' } };
+      state.stream = await navigator.mediaDevices.getUserMedia({ video: { ...v, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false });
+      video.srcObject = state.stream; await video.play().catch(() => {});
+      startBtn.textContent = 'Stop camera';
+      await listCams();
+      state.watcher = makeWatcher();
+      say('Point it at the empty table. It saves the empty view in a moment.');
+      let firstAt = performance.now();
+      state.timer = setInterval(() => {
+        if (video.paused && state.stream) video.play().catch(() => {}); // re-rendering the page pauses it
+        const g = tiny(); if (!g) return;
+        const now = performance.now();
+        if (!state.watcher.hasBase()) { if (now - firstAt > 1200) { state.watcher.setBase(g); say('Ready. Place an item.'); } return; }
+        const r = state.watcher.feed(g, now);
+        const m = host.querySelector('[data-m]');
+        if (m) m.style.width = ({ moving: '35%', settling: '70%', holding: '100%', capture: '100%', empty: '0%' })[r] || '0%';
+        if (r === 'empty' && statusEl.textContent !== 'Ready. Place an item.') say('Ready. Place an item.');
+        if (r === 'moving') say('Hold still…');
+        if (r === 'capture' && state.auto) capture('auto');
+        if (r === 'holding') say('Got it. Swap in the next item.');
+      }, 150);
+    } catch (e) {
+      say(e && e.name === 'NotAllowedError' ? 'Camera permission was refused. Allow it in the browser\'s address bar, then Start camera.' : 'Couldn\'t start the camera. Check it isn\'t in use by another app (OBS too).');
+      stopCam(true);
+    }
+  }
+  function stopCam(quiet) {
+    clearInterval(state.timer); state.timer = null;
+    if (state.stream) state.stream.getTracks().forEach(t => t.stop());
+    state.stream = null; video.srcObject = null; startBtn.textContent = 'Start camera';
+    if (!quiet) say('Camera off.');
+  }
+
+  function frameToJpeg(src, maxSide, q) {
+    const w = src.videoWidth || src.naturalWidth || src.width, hgt = src.videoHeight || src.naturalHeight || src.height;
+    const k = Math.min(1, maxSide / Math.max(w, hgt));
+    const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(hgt * k);
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', q);
+  }
+  function capture(how) {
+    if (!video.videoWidth) { if (how === 'manual') say('Start the camera first, or upload photos.'); return; }
+    process(frameToJpeg(video, 1600, 0.88), frameToJpeg(video, 260, 0.7));
+  }
+  function fromFile(f) {
+    return new Promise(res => {
+      const img = new Image(); const url = URL.createObjectURL(f);
+      img.onload = () => { process(frameToJpeg(img, 1600, 0.88), frameToJpeg(img, 260, 0.7)); URL.revokeObjectURL(url); res(); };
+      img.onerror = () => { URL.revokeObjectURL(url); toast('Couldn\'t read that image.'); res(); };
+      img.src = url;
+    });
+  }
+
+  async function process(full, thumb) {
+    const it = { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), thumb, status: 'identifying', id_: null, comp: null, err: '', added: false, cost: '' };
+    state.items.unshift(it); paint();
+    savePhoto(it.id, thumb);
+    try {
+      it.id_ = await api.identify(full);
+      if (!it.id_ || it.id_.found === false) { it.status = 'none'; it.err = (it.id_ && it.id_.notes) || 'No item found in that photo.'; paint(); return; }
+      const key = compKey(it.id_);
+      it.comp = cacheGet(key);
+      if (!it.comp && state.compMode === 'auto') { it.status = 'comping'; paint(); it.comp = await api.comps(it.id_); if (it.comp) cachePut(key, it.comp); }
+      it.status = 'ready'; paint();
+      if (state.autoAdd && (it.id_.confidence ?? 0) >= 0.6) add(it);
+    } catch (e) {
+      it.status = 'error'; it.err = (e && e.message) || 'Something went wrong.'; paint();
+    }
+  }
+  async function getComps(it) {
+    try { it.status = 'comping'; paint(); it.comp = await api.comps(it.id_); if (it.comp) cachePut(compKey(it.id_), it.comp); }
+    catch (e) { toast((e && e.message) || 'Couldn\'t get comps.'); }
+    it.status = 'ready'; paint();
+  }
+  function sameAsLast() {
+    if (!state.lastAdded) { toast('Nothing added yet.'); return; }
+    onAdd({ ...state.lastAdded });
+  }
+  function add(it) {
+    if (it.added || !it.id_) return;
+    const est = it.comp && Number.isFinite(+it.comp.estimate) ? +it.comp.estimate : '';
+    const res = onAdd({
+      name: it.id_.name || '', desc: it.id_.description || '', qty: 1, cost: it.cost === '' ? '' : +it.cost, val: est,
+      photo: it.id, comp: it.comp ? { estimate: it.comp.estimate, low: it.comp.low, high: it.comp.high, basis: it.comp.basis, confidence: it.comp.confidence, at: Date.now(), sources: (it.comp.sources || []).slice(0, 6) } : null
+    });
+    state.lastAdded = { name: it.id_.name || '', desc: it.id_.description || '', qty: 1, cost: it.cost === '' ? '' : +it.cost, val: est, photo: it.id, comp: null };
+    it.added = true; it.merged = res && res.merged; paint();
+  }
+
+  const money = n => Number.isFinite(+n) && n !== '' && n !== null ? '$' + (+n).toLocaleString('en-US', { minimumFractionDigits: +n % 1 ? 2 : 0, maximumFractionDigits: 2 }) : '—';
+  function card(it) {
+    const I = it.id_ || {};
+    const field = (key, label, w) => h('input', { class: 'txt', style: `width:${w};font-size:12.5px;padding:5px 7px`, value: I[key] || '', 'aria-label': label, placeholder: label, oninput: e => { I[key] = e.target.value; } });
+    const statusTxt = { identifying: 'Identifying…', comping: 'Finding sold comps…', ready: it.added ? (it.merged ? 'Added (qty +1 on the matching row)' : 'Added to the sheet') : 'Ready', none: it.err, error: it.err }[it.status];
+    const conf = I.confidence !== undefined ? Math.round(I.confidence * 100) + '% sure' : '';
+    const comp = it.comp;
+    return h('div', { style: `display:flex;gap:10px;border:1px solid ${it.status === 'error' || it.status === 'none' ? '#F5A3A3' : '#D6E3F3'};border-radius:10px;padding:8px;background:${it.added ? '#F6FBFA' : '#fff'}` },
+      h('img', { src: it.thumb, alt: I.name || 'Scanned item', style: 'width:84px;height:63px;object-fit:cover;border-radius:6px;flex-shrink:0' }),
+      h('div', { style: 'flex:1;min-width:0;display:flex;flex-direction:column;gap:5px' },
+        h('div', { class: 'row', style: 'gap:6px' }, h('b', { style: 'font-size:12px;color:' + (it.status === 'error' || it.status === 'none' ? '#9B1C1C' : '#0E7C70') }, statusTxt), conf ? h('span', { class: 'note' }, conf) : null,
+          (I.uncertain_fields && I.uncertain_fields.length) ? h('span', { class: 'note', style: 'color:#7C4A03' }, 'Check: ' + I.uncertain_fields.join(', ')) : null),
+        it.id_ && it.id_.found !== false ? h('div', { class: 'row', style: 'gap:6px' }, field('name', 'Item', '46%'), field('description', 'Description / condition', '46%')) : null,
+        comp ? h('div', { style: 'font-size:12.5px' },
+          h('b', {}, money(comp.estimate)), comp.low || comp.high ? h('span', { class: 'note' }, ` range ${money(comp.low)}–${money(comp.high)}`) : null,
+          h('span', { class: 'note' }, ` · ${comp.basis || 'comps'} · ${comp.confidence || ''} confidence`),
+          comp.note ? h('div', { class: 'note' }, comp.note) : null,
+          (comp.sources && comp.sources.length) ? h('div', { class: 'note', style: 'display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:2px' }, 'Sources:', comp.sources.slice(0, 5).map(s => h('a', { href: s.url, target: '_blank', rel: 'noopener', title: s.title || s.url }, (s.price ? money(s.price) + ' ' : '') + (s.venue || hostOf(s.url))))) : null) : null,
+        it.status === 'ready' && !it.added ? h('div', { class: 'row', style: 'gap:6px' },
+          h('label', { class: 'lab' }, 'Cost $', h('input', { class: 'txt', style: 'width:70px;padding:4px 6px', inputmode: 'decimal', value: it.cost, oninput: e => { it.cost = e.target.value; } })),
+          h('button', { class: 'btn small primary', onclick: () => add(it) }, 'Add to set'),
+          !it.comp ? h('button', { class: 'btn small', onclick: () => getComps(it) }, 'Get comps') : null,
+          h('button', { class: 'btn small', onclick: () => { it.gone = true; state.items = state.items.filter(x => x !== it); paint(); } }, 'Skip')) : null,
+        (it.status === 'error' || it.status === 'none') ? h('div', { class: 'row', style: 'gap:6px' }, h('button', { class: 'btn small', onclick: () => { state.items = state.items.filter(x => x !== it); paint(); } }, 'Dismiss')) : null));
+  }
+  const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'link'; } };
+  function paint() {
+    tray.replaceChildren(...(state.items.length ? state.items.slice(0, 40).map(card) : [h('div', { class: 'note' }, 'Nothing scanned yet.')]));
+  }
+  paint();
+
+  const onKey = e => {
+    const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    if (e.code === 'KeyR' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); sameAsLast(); return; }
+    if (e.code !== 'Space' || !state.stream) return;
+    e.preventDefault(); capture('manual');
+  };
+  document.addEventListener('keydown', onKey);
+  return { destroy() { stopCam(true); document.removeEventListener('keydown', onKey); }, process };
+}
