@@ -231,5 +231,8 @@ table.grid th.sortable{cursor:pointer;user-select:none}table.grid th.sortable:ho
 .numall{white-space:nowrap;font-size:11px;display:inline-flex;align-items:center;gap:4px;font-weight:600;cursor:pointer;text-transform:none}
 
 .colgrip{position:absolute;top:0;right:0;width:8px;height:100%;cursor:col-resize;z-index:2}
-.colgrip:hover,.colresizing .colgrip:active{background:linear-gradient(to right,transparent 5px,#14B8A6 5px,#14B8A6 8px)}
+.colgrip{background:linear-gradient(to right,transparent 6px,#B8C7DA 6px,#B8C7DA 8px)}
+.colgrip:hover,.colresizing .colgrip:active{background:linear-gradient(to right,transparent 4px,#14B8A6 4px,#14B8A6 8px)}
+table.grid thead tr:last-child th{border-right:1px solid #DCE5F0}
+table.grid tbody td{border-right:1px solid #EEF2F7}
 body.colresizing{cursor:col-resize;user-select:none}
