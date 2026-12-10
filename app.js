@@ -1,14 +1,14 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612101359';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X } from './inventory.js?v=202612101359';
-import { ebayComp } from './ebay.js?v=202612101359';
-import { resizableColumns } from './cols.js?v=202612101359';
-import { invPage } from './invpage.js?v=202612101359';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101359';
-import { emptyBuys, importWins } from './purchases.js?v=202612101359';
-import { insightsPage } from './insights.js?v=202612101359';
+import { mountScan } from './scan.js?v=202612101400';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X } from './inventory.js?v=202612101400';
+import { ebayComp } from './ebay.js?v=202612101400';
+import { resizableColumns } from './cols.js?v=202612101400';
+import { invPage } from './invpage.js?v=202612101400';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101400';
+import { emptyBuys, importWins } from './purchases.js?v=202612101400';
+import { insightsPage } from './insights.js?v=202612101400';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -703,7 +703,7 @@ export function start(root, opts = {}) {
       h('td', { title: r.comp && r.comp.estimate !== undefined ? `Comp ${money(+r.comp.estimate || 0)} (${r.comp.basis || 'comps'}, ${r.comp.confidence || '?'} confidence)` : null }, cell('val')),
       h('td', {}, typeSel),
       h('td', {}, cell('sold')),
-      h('td', {}, h('div', { class: 'tog' }, tog('num', '#', 'Number these on export'), tog('env', 'Env', 'Export under your envelope name'))),
+      h('td', {}, h('div', { class: 'tog' }, tog('num', '#', 'Number these on export'), tog('env', 'Env', 'Export under your envelope name'), h('span', { class: 'numlbl', 'data-numlbl': r.id }))),
       h('td', { style: 'white-space:nowrap' },
         r.invId && db.inv.items[r.invId] ? h('button', { class: 'del', title: 'Swap for another item from inventory', 'aria-label': `Swap row ${i + 1}`, onclick: e => {
           const others = { ...db.sets }; const used = new Set(s.rows.map(x => x.invId).filter(Boolean));
@@ -892,6 +892,10 @@ export function start(root, opts = {}) {
       }
     }
     if (c) c.replaceChildren(...ch.list.map(x => checkItem(s, x)));
+    // Show which numbers each numbered row gets (#4, or #5–6 for qty 2), to match labels on the items.
+    const nums = {};
+    for (const e of expand(s)) { const m = /#\s*0*(\d+)|No\. (\d+)/.exec(e.name); if (!m || !/numbered/.test(e.src)) continue; const k = +(m[1] || m[2]); (nums[e.row] = nums[e.row] || []).push(k); }
+    root.querySelectorAll('[data-numlbl]').forEach(el => { const a = nums[el.dataset.numlbl]; el.textContent = a ? '#' + (a.length > 1 ? `${Math.min(...a)}–${Math.max(...a)}` : a[0]) : ''; });
     root.querySelectorAll('tr[data-row]').forEach(tr => {
       tr.classList.toggle('warnrow', ch.rowIssue[tr.dataset.row] === 'warn');
       tr.classList.toggle('errrow', ch.rowIssue[tr.dataset.row] === 'err');
