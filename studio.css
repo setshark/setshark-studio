@@ -222,3 +222,8 @@ tr.open td{background:#ECFDF8}
 tr.nosets td input:not([type=checkbox]){color:#94A3B8}
 th.c,td.c{text-align:center}
 .w50{width:50px}
+
+.swapmenu{position:absolute;z-index:60;width:360px;max-height:320px;overflow:auto;background:#fff;border:1px solid #D6E3F3;border-radius:10px;box-shadow:0 12px 30px rgba(15,27,51,.18);padding:4px;display:flex;flex-direction:column}
+.swapopt{display:flex;gap:8px;align-items:center;border:0;background:none;padding:7px 8px;border-radius:6px;cursor:pointer;font-size:13px;text-align:left}
+.swapopt:hover,.swapopt:focus{background:#ECFDF8;outline:none}
+.swapopt.extra{color:#7C4A03;border-top:1px solid #E2E8F0;border-radius:0}

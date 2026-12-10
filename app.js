@@ -1,13 +1,13 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612101222';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal } from './inventory.js?v=202612101222';
-import { ebayComp } from './ebay.js?v=202612101222';
-import { invPage } from './invpage.js?v=202612101222';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101222';
-import { emptyBuys, importWins } from './purchases.js?v=202612101222';
-import { insightsPage } from './insights.js?v=202612101222';
+import { mountScan } from './scan.js?v=202612101227';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu } from './inventory.js?v=202612101227';
+import { ebayComp } from './ebay.js?v=202612101227';
+import { invPage } from './invpage.js?v=202612101227';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101227';
+import { emptyBuys, importWins } from './purchases.js?v=202612101227';
+import { insightsPage } from './insights.js?v=202612101227';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -611,7 +611,13 @@ export function start(root, opts = {}) {
       h('td', {}, typeSel),
       h('td', {}, cell('sold')),
       h('td', {}, h('div', { class: 'tog' }, tog('num', '#', 'Number these on export'), tog('env', 'Env', 'Export under your envelope name'))),
-      h('td', {}, h('button', { class: 'del', title: 'Delete row', 'aria-label': `Delete row ${i + 1}`, onclick: () => { s.rows.splice(i, 1); if (!s.rows.length) s.rows.push(blankRow()); persist(); render(); } }, '×')));
+      h('td', { style: 'white-space:nowrap' },
+        r.invId && db.inv.items[r.invId] ? h('button', { class: 'del', title: 'Swap for another item from inventory', 'aria-label': `Swap row ${i + 1}`, onclick: e => {
+          const others = { ...db.sets }; const used = new Set(s.rows.map(x => x.invId).filter(Boolean));
+          swapMenu(h, e.currentTarget, swapOptions(db.inv, others, r, { price: num(s.spotPrice), exclude: used }), it => { const nr = swapRow(r, it); Object.assign(r, nr); persist(); render(); toast(`Swapped in ${nr.name}.`); },
+            [{ label: `Keep ${r.name} out of sets`, run: () => { const it0 = db.inv.items[r.invId]; if (it0) { it0.noSets = true; persist(); toast(`${it0.name} won't be used in sets. Swap or delete this row.`); } } }]);
+        } }, '⇄') : null,
+        h('button', { class: 'del', title: 'Delete row', 'aria-label': `Delete row ${i + 1}`, onclick: () => { s.rows.splice(i, 1); if (!s.rows.length) s.rows.push(blankRow()); persist(); render(); } }, '×')));
   }
   function tbodyAppend(s) {
     const tb = root.querySelector('table.grid tbody');

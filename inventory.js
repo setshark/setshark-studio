@@ -338,3 +338,37 @@ export function autoBuild(inv, sets, opts) {
     .map(t => ({ invId: t.x.it.id, name: perOf(t.x.it) > 1 ? pieceName(t.x.it) : t.x.it.name, desc: t.x.it.desc, qty: t.qty, cost: pieceCost(t.x.it), val: pieceVal(t.x.it), type: t.type }));
   return { rows, warn, budget, hitBudget, opts: o };
 }
+
+/* ---------- swap one item in a set for another from stock ----------
+   Alternatives: usable in sets, enough free stock for the row's quantity, same tier as the row
+   (floor under the spot price, hit at or over it, chase well over it), closest in value first. */
+export function swapOptions(inv, sets, row, { price = 0, exclude = new Set(), onlyFree = true, limit = 6 } = {}) {
+  const S = stock(inv, sets);
+  const want = n(row.val) || n(row.cost), qty = Math.max(1, i0(row.qty));
+  const tierOk = pv => !price ? true : row.type === 'Floor' ? pv < price : row.type === 'Chase' ? pv >= price * 2 : pv >= price;
+  return inv.order.map(id => inv.items[id])
+    .filter(it => it && it.name && !it.noSets && it.id !== row.invId && !exclude.has(it.id))
+    .map(it => { const pc = n(pieceCost(it)), pv = n(pieceVal(it)) || pc; return { it, pc, pv, left: onlyFree ? S[it.id].free : S[it.id].onHand }; })
+    .filter(x => x.left >= qty && (x.pv > 0 || x.pc > 0) && tierOk(x.pv))
+    .sort((a, b) => Math.abs(a.pv - want) - Math.abs(b.pv - want))
+    .slice(0, limit);
+}
+export const swapRow = (row, it) => ({ ...row, invId: it.id, name: perOf(it) > 1 ? pieceName(it) : it.name, desc: it.desc, cost: pieceCost(it), val: pieceVal(it) });
+
+// A small menu under a button: alternatives to pick from, plus extra actions.
+export function swapMenu(h, anchor, opts, onPick, extras = []) {
+  document.querySelectorAll('.swapmenu').forEach(m => m.remove());
+  const money = x => '$' + (+x).toLocaleString('en-US', { minimumFractionDigits: +x % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  const m = h('div', { class: 'swapmenu', role: 'menu' },
+    h('div', { class: 'note', style: 'padding:4px 8px' }, opts.length ? 'Swap for (closest value first):' : 'Nothing else in stock fits this spot.'),
+    ...opts.map(o => h('button', { class: 'swapopt', role: 'menuitem', onclick: () => { m.remove(); onPick(o.it); } },
+      h('span', { style: 'flex:1;min-width:0;text-align:left' }, h('b', {}, perOf(o.it) > 1 ? pieceName(o.it) : o.it.name), o.it.desc ? h('span', { class: 'note' }, ' · ' + o.it.desc) : ''),
+      h('span', { class: 'note' }, `${money(o.pv)} · ${o.left} free`))),
+    ...extras.map(x => h('button', { class: 'swapopt extra', role: 'menuitem', onclick: () => { m.remove(); x.run(); } }, x.label)));
+  const r = anchor.getBoundingClientRect();
+  m.style.top = (window.scrollY + r.bottom + 4) + 'px';
+  m.style.left = Math.max(8, Math.min(window.scrollX + r.right - 360, window.innerWidth - 370)) + 'px';
+  document.body.append(m);
+  const off = e => { if (!m.contains(e.target) && e.target !== anchor) { m.remove(); document.removeEventListener('mousedown', off); } };
+  setTimeout(() => document.addEventListener('mousedown', off), 0);
+}

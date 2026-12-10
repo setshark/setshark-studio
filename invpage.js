@@ -1,9 +1,9 @@
 // SetShark Studio: Inventory page (stock table + auto-build a set). Uses the shared db from app.js.
-import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf, perOf, qtyU, fmtUnits, guessPer, pieceName } from './inventory.js?v=202612101222';
-import { pricing } from './app.js?v=202612101222';
-import { getPhoto, openEbay } from './scan.js?v=202612101222';
-import { ebayQuery, soldUrl } from './ebay.js?v=202612101222';
-import { rollup } from './insights.js?v=202612101222';
+import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf, perOf, qtyU, fmtUnits, guessPer, pieceName, swapOptions, swapRow, swapMenu } from './inventory.js?v=202612101227';
+import { pricing } from './app.js?v=202612101227';
+import { getPhoto, openEbay } from './scan.js?v=202612101227';
+import { ebayQuery, soldUrl } from './ebay.js?v=202612101227';
+import { rollup } from './insights.js?v=202612101227';
 
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
@@ -304,7 +304,7 @@ export function invPage(ctx) {
     const res = U.built;
     if (!res) { out.replaceChildren(); return; }
     if (!res.rows.length) { out.replaceChildren(...res.warn.map(w => h('div', { class: 'chk warn' }, w))); return; }
-    const set = { rows: res.rows.map(r => ({ ...r, sold: '', num: false, env: false })), fee: A.fee, st: A.st, margin: A.margin, spotPrice: A.price };
+    const set = { rows: res.rows.map(r => ({ ...r, sold: '', num: false, env: false })), fee: A.fee, st: A.st, margin: A.margin, spotPrice: A.price, basis: A.basis || 'value' };
     const P = pricing(set), t = P.t;
     const at = P.at;
     out.replaceChildren(
@@ -314,8 +314,16 @@ export function invPage(ctx) {
         at ? h('div', {}, `At ${$2(n(A.price))}: `, h('b', { class: at.profit >= 0 ? 'pos' : 'neg' }, (at.profit >= 0 ? '+' : '') + $(at.profit)), ` profit (${Math.round(at.margin * 100)}%) if ${A.st}% sells`) : null,
         h('div', { class: 'note' }, `Price for your ${A.margin}% goal: ${$2(P.target)}`)),
       ...res.warn.map(w => h('div', { class: 'chk warn' }, w)),
-      h('table', { class: 'mini' }, ...res.rows.map(r => h('tr', {},
-        h('td', { class: 'tag t-' + r.type }, r.type), h('td', { class: 'r' }, r.qty + '×'), h('td', {}, r.name, r.desc ? h('span', { class: 'note' }, ' · ' + r.desc) : ''), h('td', { class: 'r' }, $(n(r.cost)))))),
+      h('table', { class: 'mini' }, ...res.rows.map((r, i) => h('tr', {},
+        h('td', { class: 'tag t-' + r.type }, r.type), h('td', { class: 'r' }, r.qty + '×'), h('td', {}, r.name, r.desc ? h('span', { class: 'note' }, ' · ' + r.desc) : ''),
+        h('td', { class: 'r', title: 'Value each' }, $(n(r.val) || n(r.cost))),
+        h('td', { class: 'r', style: 'white-space:nowrap' },
+          h('button', { class: 'recomp', title: 'Swap for another item', 'aria-label': 'Swap ' + r.name, onclick: e => {
+            const used = new Set(res.rows.map(x => x.invId));
+            swapMenu(h, e.currentTarget, swapOptions(inv, db.sets, r, { price: n(A.price), exclude: used }), it => { res.rows[i] = swapRow(r, it); paintBuilt(); }, [
+              { label: `Keep ${r.name} out of sets and swap`, run: () => { const it0 = inv.items[r.invId]; if (it0) { it0.noSets = true; persist(); paintRows(); } const alt = swapOptions(inv, db.sets, r, { price: n(A.price), exclude: used })[0]; if (alt) res.rows[i] = swapRow(r, alt.it); else res.rows.splice(i, 1); paintBuilt(); } }]);
+          } }, '⇄'),
+          h('button', { class: 'recomp', title: 'Take this out of the set', 'aria-label': 'Remove ' + r.name, onclick: () => { res.rows.splice(i, 1); paintBuilt(); } }, '✕'))))),
       h('div', { class: 'row', style: 'margin-top:8px' },
         h('button', { class: 'btn primary', onclick: () => ctx.createSet(res, A) }, 'Open in set builder'),
         h('button', { class: 'btn', onclick: () => build(true) }, 'Shuffle hits')));
