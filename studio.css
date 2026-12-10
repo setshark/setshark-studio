@@ -182,5 +182,11 @@ table.insgrid{min-width:760px}
 .certline{font-size:10.5px;color:var(--sub);padding:0 8px 3px;line-height:1.1;font-variant-numeric:tabular-nums}
 
 .scangrid.docked{grid-template-columns:minmax(0,1fr)}
-.scanside{max-height:calc(100vh - 76px);overflow:auto}
 .scanside .scantray input.txt{width:100%!important}
+
+.scanwrap{flex-wrap:nowrap}
+.scanwrap .main{flex:1 1 0;min-width:340px}
+.scanside{flex:none;max-width:none;position:sticky;max-height:calc(100vh - 76px);overflow:auto;padding-left:12px}
+.scanside .grip{position:absolute;left:0;top:0;bottom:0;width:8px;cursor:col-resize;border-left:3px solid #D6E3F3;border-radius:2px}
+.scanside .grip:hover,.scanside .grip:focus{border-left-color:#14B8A6;outline:none}
+@media (max-width:980px){.scanwrap{flex-wrap:wrap}.scanside{width:auto!important}.scanside .grip{display:none}}

@@ -141,6 +141,8 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
   };
   const applyFrame = layout;
   window.addEventListener('resize', layout);
+  // Re-fit the camera view whenever its column changes width (e.g. the Scanned panel is dragged wider).
+  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => layout()) : null;
   video.addEventListener('loadedmetadata', () => { layout(); resEl.textContent = `Camera ${video.videoWidth}×${video.videoHeight}`; });
   const frameSel = h('select', { class: 'txt', 'aria-label': 'Frame guide', onchange: e => { frame = e.target.value; localStorage.setItem('ssStudio.frame', frame); applyFrame(); state.watcher && state.watcher.reset && state.watcher.reset(); } },
     ...[['4:5', 'Guide 4:5 (slabs, cards)'], ['9:16', 'Guide 9:16 (tall)'], ['full', 'No guide, whole picture']].map(([v, l]) => h('option', { value: v, selected: v === frame ? true : null }, l)));
@@ -190,6 +192,7 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
       h('div', { class: 'note' }, 'Place one item at a time on a plain background, label facing up. It captures once the item is still, then you swap in the next. Slab labels read best filling a third of the frame.')),
     trayCol);
   host.replaceChildren(scanCard);
+  if (ro) ro.observe(scanCard);
   requestAnimationFrame(layout);
 
   function say(m) { statusEl.textContent = m; }
@@ -367,5 +370,5 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
     if (trayCol.parentNode !== target) target.append(trayCol);
     requestAnimationFrame(layout);
   }
-  return { destroy() { stopCam(true); document.removeEventListener('keydown', onKey); window.removeEventListener('resize', layout); }, process, dock };
+  return { destroy() { stopCam(true); document.removeEventListener('keydown', onKey); window.removeEventListener('resize', layout); if (ro) ro.disconnect(); }, process, dock };
 }
