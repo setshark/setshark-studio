@@ -1,12 +1,12 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js';
-import { emptyInv, addToInv, bakeSold, stock } from './inventory.js';
-import { invPage } from './invpage.js';
-import { ordPage, scanIntoOrders } from './ordpage.js';
-import { emptyBuys, importWins } from './purchases.js';
-import { insightsPage } from './insights.js';
+import { mountScan } from './scan.js?v=202612101052';
+import { emptyInv, addToInv, bakeSold, stock } from './inventory.js?v=202612101052';
+import { invPage } from './invpage.js?v=202612101052';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101052';
+import { emptyBuys, importWins } from './purchases.js?v=202612101052';
+import { insightsPage } from './insights.js?v=202612101052';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
