@@ -1,4 +1,4 @@
-import { sameItem } from './inventory.js?v=202612101155';
+import { sameItem } from './inventory.js?v=202612101156';
 // SetShark Studio: camera scanner. Place an item in frame; when the picture holds still and differs
 // from the empty table (and from the last item), it captures, identifies it, finds sold comps and adds a row.
 // The api object is supplied by index.html (Firebase callables); this file makes no network calls itself.
@@ -86,6 +86,7 @@ export function makeWatcher(o = {}) {
   let base = null, last = null, prev = null, stillSince = 0, armed = true;
   return {
     setBase(g) { base = g; last = null; armed = true; },
+    mark(g, now) { last = g; armed = false; lastAt = now; },   // a capture made by hand counts too, so auto doesn't take it again
     hasBase: () => !!base,
     feed(g, now) {
       if (!base) { base = g; prev = g; return 'idle'; }
@@ -263,9 +264,14 @@ export function mountScan(host, { api, onAdd, onUndo, onRecomp, knownComp, toast
     c.getContext('2d').drawImage(src, sx, sy, w, hgt, 0, 0, c.width, c.height);
     return c.toDataURL('image/jpeg', q);
   }
+  // One picture per item: a capture by hand right after an auto capture of the same view (or the other way round) is skipped.
   function capture(how) {
     if (!video.videoWidth) { if (how === 'manual') say('Start the camera first, or upload photos.'); return; }
-    process(frameToJpeg(video, 2000, 0.9), frameToJpeg(video, 260, 0.7), how, tiny());
+    const g = tiny(), now = performance.now();
+    if (state.lastCapG && now - state.lastCapAt < 4000 && diff(g, state.lastCapG) < 0.18) { if (how === 'manual') say('Already captured this one.'); return; }
+    state.lastCapG = g; state.lastCapAt = now;
+    if (how === 'manual' && state.watcher.mark) state.watcher.mark(g, now);
+    process(frameToJpeg(video, 2000, 0.9), frameToJpeg(video, 260, 0.7), how, g);
   }
   function fromFile(f) {
     return new Promise(res => {
@@ -389,7 +395,7 @@ export function mountScan(host, { api, onAdd, onUndo, onRecomp, knownComp, toast
   paint();
 
   const onKey = e => {
-    const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.tagName === 'BUTTON' || t.isContentEditable)) return;   // a focused button already acts on Space
     if (e.code === 'KeyR' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); sameAsLast(); return; }
     if (e.code !== 'Space' || !state.stream) return;
     e.preventDefault(); capture('manual');
