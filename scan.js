@@ -88,7 +88,17 @@ export function makeWatcher(o = {}) {
 /* ---------- UI ---------- */
 export function mountScan(host, { api, onAdd, toast, h }) {
   const state = { stream: null, timer: null, watcher: makeWatcher(), items: [], auto: true, autoAdd: localStorage.getItem('ssStudio.autoAdd') !== '0', devices: [], deviceId: localStorage.getItem('ssStudio.cam') || '', compMode: localStorage.getItem('ssStudio.compMode') || 'auto', lastAdded: null };
-  const video = h('video', { playsinline: true, muted: true, autoplay: true, style: 'width:100%;border-radius:10px;background:#0F1B33;aspect-ratio:4/3;object-fit:cover' });
+  // The whole camera picture is shown (contain), whatever its shape (an OBS virtual camera on a 9:16 canvas is tall).
+  // Zoom crops to the centre, in the preview and in what's captured, so a small item can fill the frame.
+  const video = h('video', { playsinline: true, muted: true, autoplay: true, style: 'width:100%;height:100%;object-fit:contain;display:block;transform-origin:50% 50%' });
+  const vwrap = h('div', { style: 'overflow:hidden;border-radius:10px;background:#0F1B33;height:min(56vh,460px)' }, video);
+  let zoom = Math.min(4, Math.max(1, parseFloat(localStorage.getItem('ssStudio.zoom')) || 1));
+  const zoomVal = h('b', {}, zoom.toFixed(1) + '×');
+  const applyZoom = () => { video.style.transform = zoom > 1 ? `scale(${zoom})` : ''; zoomVal.textContent = zoom.toFixed(1) + '×'; };
+  const zoomIn = h('label', { class: 'lab', style: 'flex:1;min-width:180px' }, 'Zoom',
+    h('input', { type: 'range', min: 1, max: 4, step: 0.1, value: zoom, style: 'flex:1', 'aria-label': 'Zoom', oninput: e => { zoom = +e.target.value; localStorage.setItem('ssStudio.zoom', String(zoom)); applyZoom(); state.watcher && state.watcher.reset && state.watcher.reset(); } }), zoomVal);
+  // Centre crop of the camera frame for the current zoom: [sx, sy, sw, sh].
+  const cropOf = (w, hh) => { const sw = w / zoom, sh = hh / zoom; return [(w - sw) / 2, (hh - sh) / 2, sw, sh]; };
   const small = document.createElement('canvas'); small.width = SMALL_W; small.height = SMALL_H;
   const sctx = small.getContext('2d', { willReadFrequently: true });
   const statusEl = h('div', { class: 'note', 'aria-live': 'polite' }, 'Camera off.');
@@ -109,10 +119,11 @@ export function mountScan(host, { api, onAdd, toast, h }) {
     document.body.append(inp); inp.click();
   } }, 'Or upload photos');
 
+  applyZoom();
   host.replaceChildren(h('div', { class: 'card scangrid' },
     h('div', { style: 'display:flex;flex-direction:column;gap:8px' },
       h('h3', { style: 'margin:0' }, 'Scan items'),
-      video, meter, statusEl,
+      vwrap, h('div', { class: 'row' }, zoomIn), meter, statusEl,
       h('div', { class: 'row' }, startBtn, camSel),
       h('div', { class: 'row' }, capBtn, sameBtn, baseBtn, upload),
       h('div', { class: 'row' }, autoChk, addChk, compSel),
@@ -124,7 +135,7 @@ export function mountScan(host, { api, onAdd, toast, h }) {
   function say(m) { statusEl.textContent = m; }
   function tiny() {
     if (!video.videoWidth) return null;
-    sctx.drawImage(video, 0, 0, SMALL_W, SMALL_H);
+    sctx.drawImage(video, ...cropOf(video.videoWidth, video.videoHeight), 0, 0, SMALL_W, SMALL_H);
     return grayFrom(sctx);
   }
   async function listCams() {
@@ -172,10 +183,11 @@ export function mountScan(host, { api, onAdd, toast, h }) {
   }
 
   function frameToJpeg(src, maxSide, q) {
-    const w = src.videoWidth || src.naturalWidth || src.width, hgt = src.videoHeight || src.naturalHeight || src.height;
+    const W = src.videoWidth || src.naturalWidth || src.width, H = src.videoHeight || src.naturalHeight || src.height;
+    const [sx, sy, w, hgt] = src === video ? cropOf(W, H) : [0, 0, W, H];
     const k = Math.min(1, maxSide / Math.max(w, hgt));
     const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(hgt * k);
-    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    c.getContext('2d').drawImage(src, sx, sy, w, hgt, 0, 0, c.width, c.height);
     return c.toDataURL('image/jpeg', q);
   }
   function capture(how) {
