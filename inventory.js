@@ -64,13 +64,14 @@ export function addToInv(inv, d) {
       hit.cost = hit.cost === '' || !had ? n(d.cost) : Math.round(((had * n(hit.cost)) + add * n(d.cost)) / (had + add) * 100) / 100;
     }
     hit.qty = had + add;
+    if (d.cert) hit.certs = [...new Set([...(hit.certs || []), String(d.cert).toUpperCase()])];
     if (hit.val === '' && d.val !== '' && d.val !== undefined) hit.val = d.val;
     if (!hit.photo && d.photo) hit.photo = d.photo;
     if (d.comp) hit.comp = d.comp;
     hit.updated = Date.now();
     return { item: hit, merged: true };
   }
-  const it = newItem({ name: d.name || '', desc: d.desc || '', cat: d.cat || guessCat(d.name + ' ' + (d.desc || '')), qty: i0(d.qty) || 1, cost: d.cost ?? '', val: d.val ?? '', photo: d.photo || null, comp: d.comp || null });
+  const it = newItem({ name: d.name || '', desc: d.desc || '', cat: d.cat || guessCat(d.name + ' ' + (d.desc || '')), qty: i0(d.qty) || 1, cost: d.cost ?? '', val: d.val ?? '', photo: d.photo || null, comp: d.comp || null, certs: d.cert ? [String(d.cert).toUpperCase()] : [] });
   inv.items[it.id] = it; inv.order.unshift(it.id);
   return { item: it, merged: false };
 }
@@ -140,7 +141,7 @@ export function filterOptions(inv, st) {
 export function matches(it, st, f) {
   if (!it) return false;
   const q = (f.q || '').toLowerCase().trim();
-  if (q && !(`${it.name} ${it.desc} ${it.cat} ${it.loc} ${it.tags || ''}`).toLowerCase().includes(q)) return false;
+  if (q && !(`${it.name} ${it.desc} ${it.cat} ${it.loc} ${it.tags || ''} ${(it.certs || []).join(' ')}`).toLowerCase().includes(q)) return false;
   if (f.cat && f.cat.length && !f.cat.includes(it.cat || 'Uncategorized')) return false;
   if (f.band && f.band.length && !f.band.includes(bandOf(it))) return false;
   if (f.trait && f.trait.length) { const t = traitsOf(it); if (!f.trait.some(x => t.includes(x))) return false; }

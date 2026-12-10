@@ -58,7 +58,7 @@ export function invPage(ctx) {
     if (it.photo) getPhoto(it.photo).then(src => { if (src) img.src = src; else img.remove(); }).catch(() => img.remove()); else img.remove();
     return h('tr', { 'data-inv': it.id },
       h('td', { class: 'ph' }, it.photo ? img : ''),
-      h('td', {}, inp('name', { placeholder: 'Item' })),
+      h('td', { title: (it.certs || []).length ? 'Cert' + (it.certs.length > 1 ? 's ' : ' ') + it.certs.join(', ') : null }, inp('name', { placeholder: 'Item' }), (it.certs || []).length ? h('div', { class: 'certline' }, (it.certs.length > 2 ? it.certs.slice(0, 2).join(', ') + ` +${it.certs.length - 2}` : it.certs.join(', '))) : null),
       h('td', {}, inp('desc', { placeholder: 'Description / condition' })),
       h('td', {}, inp('cat', { list: 'invcats', placeholder: '—' })),
       h('td', {}, h('input', { class: 'r', value: st.onHand, inputmode: 'numeric', 'aria-label': 'On hand', title: st.sold ? `${st.sold} sold through sets so far` : null,

@@ -363,11 +363,13 @@ export function start(root, opts = {}) {
     const hit = s.rows.find(r => filled(r) && key(r) === k);
     if (hit) {
       hit.qty = int(hit.qty) + 1;
+      if (d.cert) hit.certs = [...(hit.certs || []), d.cert];
       if ((hit.val === '' || hit.val === null) && d.val !== '') hit.val = d.val;
       persist(); render(); toast(`Another ${d.name}: now ${hit.qty}.`);
       return { merged: true };
     }
-    const row = { ...blankRow(), ...d };
+    const { cert, grader, ...rest } = d;
+    const row = { ...blankRow(), ...rest, certs: cert ? [cert] : [] };
     let at = s.rows.length; while (at > 0 && !filled(s.rows[at - 1])) at--;
     s.rows.splice(at, 0, row);
     if (filled(s.rows[s.rows.length - 1])) s.rows.push(blankRow());
@@ -389,7 +391,7 @@ export function start(root, opts = {}) {
   function scanButton() {
     return opts.api ? h('button', { class: 'btn' + (scanOpen ? ' primary' : ''), onclick: () => {
       scanOpen = !scanOpen;
-      if (scanOpen && !scanUI) scanUI = mountScan(scanHost, { api: opts.api, onAdd: d => page === 'inv' ? addScannedInv(d) : page === 'ord' ? addScannedOrd(d) : addScanned(d), toast, h });
+      if (scanOpen && !scanUI) scanUI = mountScan(scanHost, { api: opts.api, onAdd: d => page === 'inv' ? addScannedInv(d) : page === 'ord' ? addScannedOrd(d) : addScanned(d), toast, h, findCert });
       if (!scanOpen && scanUI) { scanUI.destroy(); scanUI = null; scanHost.replaceChildren(); }
       render();
     } }, scanOpen ? 'Close scanner' : (page === 'inv' ? 'Scan into inventory' : page === 'ord' ? 'Scan items received' : 'Scan items')) : null;
@@ -399,6 +401,15 @@ export function start(root, opts = {}) {
     persist(); render();
     toast(r.matched ? `Checked in: ${r.item.title} (${r.order.show}).` : `${d.name || 'Item'} isn't in an open order: kept under "Received, not matched".`);
     return { merged: false };
+  }
+  // Where a slab's cert number already is (inventory, a set, or an order), or '' if nowhere.
+  function findCert(cert) {
+    const c = String(cert || '').toUpperCase();
+    if (!c) return '';
+    for (const id of db.inv.order) { const it = db.inv.items[id]; if ((it.certs || []).includes(c)) return `inventory (${it.name || 'item'})`; }
+    for (const id of db.order) { const st = db.sets[id]; if (!st) continue; for (const r of st.rows) if ((r.certs || []).includes(c) && !r.invId) return `set "${st.name}" (${r.name || 'row'})`; }
+    for (const id of db.buys.order) { const o = db.buys.orders[id]; for (const it of o.items) if (it.cert === c && it.received && !it.invItemId) return `orders (${o.show || 'order'}: ${it.title})`; }
+    return '';
   }
   function addScannedInv(d) {
     const r = addToInv(db.inv, d);

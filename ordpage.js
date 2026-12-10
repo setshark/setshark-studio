@@ -110,7 +110,7 @@ export function ordPage(ctx) {
     if (!got.length) { if (!confirm('No items are ticked as received. Add all of them anyway?')) return; o.items.forEach(i => { i.received = true; }); return addOrder(o); }
     for (const it of got) {
       if (it.invItemId) continue;
-      const r = addToInv(db.inv, { name: it.title, desc: it.desc, qty: +it.qty || 1, cost: C[it.id].cost, val: it.value === '' ? '' : n(it.value), photo: it.photo || null, comp: it.comp || null });
+      const r = addToInv(db.inv, { name: it.title, desc: it.desc, qty: +it.qty || 1, cost: C[it.id].cost, val: it.value === '' ? '' : n(it.value), photo: it.photo || null, comp: it.comp || null, cert: it.cert || '' });
       it.invItemId = r.item.id;
     }
     const left = o.items.filter(i => !i.received);
@@ -138,6 +138,7 @@ export function scanIntoOrders(db, d) {
   const m = matchScan(db.buys, d);
   if (m) {
     m.it.received = true;
+    if (d.cert) m.it.cert = String(d.cert).toUpperCase();
     if (d.photo) m.it.photo = d.photo;
     if ((m.it.value === '' || m.it.value === null) && d.val !== '' && d.val !== undefined) m.it.value = d.val;
     if (d.comp) m.it.comp = d.comp;
@@ -147,6 +148,6 @@ export function scanIntoOrders(db, d) {
   }
   let o = db.buys.order.map(id => db.buys.orders[id]).find(x => x.unmatched && x.status !== 'added');
   if (!o) { o = newOrder({ show: 'Received, not matched', unmatched: true, status: 'delivered', src: 'scan' }); db.buys.orders[o.id] = o; db.buys.order.unshift(o.id); }
-  o.items.push(newBuyItem({ title: d.name || '', desc: d.desc || '', value: d.val ?? '', photo: d.photo || null, comp: d.comp || null, received: true }));
+  o.items.push(newBuyItem({ title: d.name || '', desc: d.desc || '', value: d.val ?? '', photo: d.photo || null, comp: d.comp || null, received: true, cert: d.cert ? String(d.cert).toUpperCase() : '' }));
   return { matched: false, order: o };
 }

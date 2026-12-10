@@ -179,3 +179,4 @@ table.insgrid{min-width:760px}
 .insgrid td{padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .insgrid th.r,.insgrid td.r{text-align:right}
 .insgrid th.sortable{cursor:pointer}.insgrid th.on{color:var(--tealTxt)}
+.certline{font-size:10.5px;color:var(--sub);padding:0 8px 3px;line-height:1.1;font-variant-numeric:tabular-nums}

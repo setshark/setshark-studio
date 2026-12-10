@@ -86,7 +86,28 @@ export function makeWatcher(o = {}) {
 }
 
 /* ---------- UI ---------- */
-export function mountScan(host, { api, onAdd, toast, h }) {
+// Slab cert numbers: one number = one slab. Read from the label's barcode when the browser can (Chrome on Mac can),
+// else from the number the identify step read off the label.
+export const normCert = s => { const t = String(s || '').toUpperCase().replace(/[^0-9A-Z-]/g, ''); return (t.match(/\d/g) || []).length >= 6 ? t : ''; };
+export async function readBarcode(dataUrl) {
+  try {
+    if (!('BarcodeDetector' in window)) return '';
+    const want = ['code_128', 'code_39', 'qr_code', 'data_matrix', 'pdf417', 'itf', 'ean_13', 'upc_a'];
+    const have = await window.BarcodeDetector.getSupportedFormats();
+    const det = new window.BarcodeDetector({ formats: want.filter(f => have.includes(f)) });
+    const bmp = await createImageBitmap(await (await fetch(dataUrl)).blob());
+    const codes = await det.detect(bmp);
+    for (const c of codes) {
+      const raw = String(c.rawValue || '').trim();
+      const m = raw.match(/\d{6,10}-\d{3}/) || raw.match(/\d{6,12}/);   // NGC style 1234567-001, else a run of digits
+      if (m) return normCert(m[0]);
+    }
+  } catch { /* no barcode */ }
+  return '';
+}
+const stripCert = d => String(d || '').replace(/\s*[(,;]?\s*cert(ificate)?\s*(no\.?|#|number)?\s*[:#]?\s*[0-9A-Z-]{6,}\)?/i, '').trim();
+
+export function mountScan(host, { api, onAdd, toast, h, findCert }) {
   const state = { stream: null, timer: null, watcher: makeWatcher(), items: [], auto: true, autoAdd: localStorage.getItem('ssStudio.autoAdd') !== '0', devices: [], deviceId: localStorage.getItem('ssStudio.cam') || '', compMode: localStorage.getItem('ssStudio.compMode') || 'auto', lastAdded: null };
   // The whole camera picture is shown (contain), whatever its shape (an OBS virtual camera on a 9:16 canvas is tall).
   // Zoom crops to the centre, in the preview and in what's captured, so a small item can fill the frame.
@@ -222,9 +243,18 @@ export function mountScan(host, { api, onAdd, toast, h }) {
     const it = { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), thumb, status: 'identifying', id_: null, comp: null, err: '', added: false, cost: '' };
     state.items.unshift(it); paint();
     savePhoto(it.id, thumb);
+    const barcode = readBarcode(full);
     try {
       it.id_ = await api.identify(full);
       if (!it.id_ || it.id_.found === false) { it.status = 'none'; it.err = (it.id_ && it.id_.notes) || 'No item found in that photo.'; paint(); return; }
+      // Cert number: barcode first, then the printed number. Kept apart from the description so identical slabs share a row.
+      const bc = await barcode;
+      it.cert = bc || normCert(it.id_.cert_number); it.certSrc = bc ? 'barcode' : 'label';
+      if (it.id_.description) it.id_.description = stripCert(it.id_.description);
+      if (it.cert && findCert) {
+        const where = findCert(it.cert);
+        if (where) { it.status = 'dup'; it.dup = where; paint(); return; }   // stop before paying for comps
+      }
       const key = compKey(it.id_);
       it.comp = cacheGet(key);
       if (!it.comp && state.compMode === 'auto') { it.status = 'comping'; paint(); it.comp = await api.comps(it.id_); if (it.comp) cachePut(key, it.comp); }
@@ -241,16 +271,17 @@ export function mountScan(host, { api, onAdd, toast, h }) {
   }
   function sameAsLast() {
     if (!state.lastAdded) { toast('Nothing added yet.'); return; }
+    if (state.lastAdded.slab) toast('Added +1. Slabs each have their own cert: scan each one to record its number.');
     onAdd({ ...state.lastAdded });
   }
   function add(it) {
     if (it.added || !it.id_) return;
     const est = it.comp && Number.isFinite(+it.comp.estimate) ? +it.comp.estimate : '';
     const res = onAdd({
-      name: it.id_.name || '', desc: it.id_.description || '', qty: 1, cost: it.cost === '' ? '' : +it.cost, val: est,
+      name: it.id_.name || '', desc: it.id_.description || '', qty: 1, cost: it.cost === '' ? '' : +it.cost, val: est, cert: it.cert || '', grader: it.id_.grader || '',
       photo: it.id, comp: it.comp ? { estimate: it.comp.estimate, low: it.comp.low, high: it.comp.high, basis: it.comp.basis, confidence: it.comp.confidence, at: Date.now(), sources: (it.comp.sources || []).slice(0, 6) } : null
     });
-    state.lastAdded = { name: it.id_.name || '', desc: it.id_.description || '', qty: 1, cost: it.cost === '' ? '' : +it.cost, val: est, photo: it.id, comp: null };
+    state.lastAdded = { name: it.id_.name || '', desc: it.id_.description || '', qty: 1, cost: it.cost === '' ? '' : +it.cost, val: est, photo: it.id, comp: null, slab: !!it.cert };
     it.added = true; it.merged = res && res.merged; paint();
   }
 
@@ -258,15 +289,20 @@ export function mountScan(host, { api, onAdd, toast, h }) {
   function card(it) {
     const I = it.id_ || {};
     const field = (key, label, w) => h('input', { class: 'txt', style: `width:${w};font-size:12.5px;padding:5px 7px`, value: I[key] || '', 'aria-label': label, placeholder: label, oninput: e => { I[key] = e.target.value; } });
-    const statusTxt = { identifying: 'Identifying…', comping: 'Finding sold comps…', ready: it.added ? (it.merged ? 'Added (qty +1 on the matching row)' : 'Added to the sheet') : 'Ready', none: it.err, error: it.err }[it.status];
+    const statusTxt = { identifying: 'Identifying…', comping: 'Finding sold comps…', ready: it.added ? (it.merged ? 'Added (qty +1 on the matching row)' : 'Added') : 'Ready', none: it.err, error: it.err, dup: `Already scanned: cert ${it.cert}` }[it.status];
     const conf = I.confidence !== undefined ? Math.round(I.confidence * 100) + '% sure' : '';
     const comp = it.comp;
-    return h('div', { style: `display:flex;gap:10px;border:1px solid ${it.status === 'error' || it.status === 'none' ? '#F5A3A3' : '#D6E3F3'};border-radius:10px;padding:8px;background:${it.added ? '#F6FBFA' : '#fff'}` },
+    return h('div', { style: `display:flex;gap:10px;border:1px solid ${it.status === 'error' || it.status === 'none' ? '#F5A3A3' : it.status === 'dup' ? '#FCD34D' : '#D6E3F3'};border-radius:10px;padding:8px;background:${it.added ? '#F6FBFA' : '#fff'}` },
       h('img', { src: it.thumb, alt: I.name || 'Scanned item', style: 'width:84px;height:63px;object-fit:cover;border-radius:6px;flex-shrink:0' }),
       h('div', { style: 'flex:1;min-width:0;display:flex;flex-direction:column;gap:5px' },
         h('div', { class: 'row', style: 'gap:6px' }, h('b', { style: 'font-size:12px;color:' + (it.status === 'error' || it.status === 'none' ? '#9B1C1C' : '#0E7C70') }, statusTxt), conf ? h('span', { class: 'note' }, conf) : null,
           (I.uncertain_fields && I.uncertain_fields.length) ? h('span', { class: 'note', style: 'color:#7C4A03' }, 'Check: ' + I.uncertain_fields.join(', ')) : null),
         it.id_ && it.id_.found !== false ? h('div', { class: 'row', style: 'gap:6px' }, field('name', 'Item', '46%'), field('description', 'Description / condition', '46%')) : null,
+        it.cert ? h('div', { class: 'note' }, `${I.grader ? I.grader + ' ' : ''}cert ${it.cert}`, h('span', { style: 'color:#94A3B8' }, it.certSrc === 'barcode' ? ' · from the barcode' : ' · read off the label, check it')) : null,
+        it.status === 'dup' ? h('div', { class: 'chk warn', style: 'padding:5px 8px' }, `This slab is already in ${it.dup}. Not added again.`) : null,
+        it.status === 'dup' ? h('div', { class: 'row', style: 'gap:6px' },
+          h('button', { class: 'btn small', title: 'Use if the number was misread and this is a different slab', onclick: () => { it.status = 'ready'; paint(); } }, 'It\'s a different slab'),
+          h('button', { class: 'btn small', onclick: () => { state.items = state.items.filter(x => x !== it); paint(); } }, 'Dismiss')) : null,
         comp ? h('div', { style: 'font-size:12.5px' },
           h('b', {}, money(comp.estimate)), comp.low || comp.high ? h('span', { class: 'note' }, ` range ${money(comp.low)}–${money(comp.high)}`) : null,
           h('span', { class: 'note' }, ` · ${comp.basis || 'comps'} · ${comp.confidence || ''} confidence`),
