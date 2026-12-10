@@ -229,3 +229,7 @@ th.c,td.c{text-align:center}
 .swapopt.extra{color:#7C4A03;border-top:1px solid #E2E8F0;border-radius:0}
 table.grid th.sortable{cursor:pointer;user-select:none}table.grid th.sortable:hover{color:var(--tealTxt)}table.grid th.on{color:var(--tealTxt)}
 .numall{white-space:nowrap;font-size:11px;display:inline-flex;align-items:center;gap:4px;font-weight:600;cursor:pointer;text-transform:none}
+
+.colgrip{position:absolute;top:0;right:0;width:8px;height:100%;cursor:col-resize;z-index:2}
+.colgrip:hover,.colresizing .colgrip:active{background:linear-gradient(to right,transparent 5px,#14B8A6 5px,#14B8A6 8px)}
+body.colresizing{cursor:col-resize;user-select:none}

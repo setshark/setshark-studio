@@ -1,9 +1,10 @@
 // SetShark Studio: Inventory page (stock table + auto-build a set). Uses the shared db from app.js.
-import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf, perOf, qtyU, fmtUnits, guessPer, pieceName, swapOptions, swapRow, swapMenu } from './inventory.js?v=202612101323';
-import { pricing } from './app.js?v=202612101323';
-import { getPhoto, openEbay } from './scan.js?v=202612101323';
-import { ebayQuery, soldUrl } from './ebay.js?v=202612101323';
-import { rollup } from './insights.js?v=202612101323';
+import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf, perOf, qtyU, fmtUnits, guessPer, pieceName, swapOptions, swapRow, swapMenu } from './inventory.js?v=202612101329';
+import { pricing } from './app.js?v=202612101329';
+import { getPhoto, openEbay } from './scan.js?v=202612101329';
+import { ebayQuery, soldUrl } from './ebay.js?v=202612101329';
+import { resizableColumns } from './cols.js?v=202612101329';
+import { rollup } from './insights.js?v=202612101329';
 
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
@@ -121,6 +122,7 @@ export function invPage(ctx) {
       h('th', { style: 'width:44px' }), th('Item', 'name'), th('Description / condition'), th('Category', 'cat', 'w90'),
       th('On hand', 'onHand', 'w70 r'), h('th', { class: 'w64 r' }, 'In sets'), th('Free', 'free', 'w64 r'), th('Cost each', 'cost', 'w80 r'), th('Value each', 'val', 'w80 r'), h('th', { class: 'w110' }, 'Tags'), h('th', { class: 'w90' }, 'Location'), h('th', { class: 'w50 c', title: 'Untick to keep an item out of sets (Auto-build and Add from inventory skip it)' }, 'Sets'), h('th', { style: 'width:34px' }))),
     tbody);
+  resizableColumns(table, 'inv');
   table.addEventListener('paste', e => {
     const text = e.clipboardData && e.clipboardData.getData('text/plain');
     if (!text || !/[\t\n]/.test(text.trim())) return;

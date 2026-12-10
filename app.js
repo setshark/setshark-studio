@@ -1,13 +1,14 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612101323';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert } from './inventory.js?v=202612101323';
-import { ebayComp } from './ebay.js?v=202612101323';
-import { invPage } from './invpage.js?v=202612101323';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101323';
-import { emptyBuys, importWins } from './purchases.js?v=202612101323';
-import { insightsPage } from './insights.js?v=202612101323';
+import { mountScan } from './scan.js?v=202612101329';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert } from './inventory.js?v=202612101329';
+import { ebayComp } from './ebay.js?v=202612101329';
+import { resizableColumns } from './cols.js?v=202612101329';
+import { invPage } from './invpage.js?v=202612101329';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101329';
+import { emptyBuys, importWins } from './purchases.js?v=202612101329';
+import { insightsPage } from './insights.js?v=202612101329';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -599,6 +600,7 @@ export function start(root, opts = {}) {
       h('td'), h('td', {}, 'Totals'), h('td', { 'data-hitline': true, style: 'font-weight:400;color:#475569' }), h('td', { class: 'r', 'data-spots': true }),
       h('td', { class: 'r div', 'data-cost': true }), h('td', { class: 'r', 'data-val': true }), h('td'), h('td', { class: 'r', 'data-sold': true }), h('td'), h('td')));
     const table = h('table', { class: 'grid' }, head, tbody, foot);
+    resizableColumns(table, 'sets');
     table.addEventListener('paste', e => onPaste(e, s));
     table.addEventListener('keydown', e => onKey(e, s));
     return h('div', {},
