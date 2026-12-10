@@ -1,13 +1,13 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612101209';
-import { emptyInv, addToInv, bakeSold, stock, sameItem } from './inventory.js?v=202612101209';
-import { ebayComp } from './ebay.js?v=202612101209';
-import { invPage } from './invpage.js?v=202612101209';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101209';
-import { emptyBuys, importWins } from './purchases.js?v=202612101209';
-import { insightsPage } from './insights.js?v=202612101209';
+import { mountScan } from './scan.js?v=202612101212';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal } from './inventory.js?v=202612101212';
+import { ebayComp } from './ebay.js?v=202612101212';
+import { invPage } from './invpage.js?v=202612101212';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101212';
+import { emptyBuys, importWins } from './purchases.js?v=202612101212';
+import { insightsPage } from './insights.js?v=202612101212';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -479,15 +479,16 @@ export function start(root, opts = {}) {
         const qty = h('input', { class: 'txt', value: Math.max(1, Math.min(1, S[it.id].free)), inputmode: 'numeric', style: 'width:56px', 'aria-label': 'Quantity' });
         return h('div', { class: 'pickrow' },
           h('span', { style: 'flex:1;min-width:0' }, h('b', {}, it.name), it.desc ? h('span', { class: 'note' }, ' · ' + it.desc) : ''),
-          h('span', { class: 'note ' + (S[it.id].free <= 0 ? 'neg' : '') }, `${S[it.id].free} free`),
-          h('span', { class: 'note' }, it.cost !== '' ? money(num(it.cost)) : ''),
+          h('span', { class: 'note ' + (S[it.id].free <= 0 ? 'neg' : '') }, perOf(it) > 1 ? `${S[it.id].free} pcs free (${perOf(it)} per ${it.unit || 'unit'})` : `${S[it.id].free} free`),
+          h('span', { class: 'note' }, it.cost !== '' ? money(num(pieceCost(it))) + (perOf(it) > 1 ? ' each' : '') : ''),
           qty,
           h('button', { class: 'btn small', onclick: () => {
             const q2 = int(qty.value) || 1;
             const hit = s.rows.find(r => r.invId === it.id);
             if (hit) hit.qty = int(hit.qty) + q2;
             else {
-              const row = { ...blankRow(), name: it.name, desc: it.desc, qty: q2, cost: it.cost, val: it.val, type: num(it.val) >= num(s.spotPrice || 25) * 1.2 ? 'Hit' : 'Floor', invId: it.id };
+              const pv = pieceVal(it);
+              const row = { ...blankRow(), name: perOf(it) > 1 ? pieceName(it) : it.name, desc: it.desc, qty: q2, cost: pieceCost(it), val: pv, type: num(pv) >= num(s.spotPrice || 25) * 1.2 ? 'Hit' : 'Floor', invId: it.id };
               let at = s.rows.length; while (at > 0 && !filled(s.rows[at - 1])) at--;
               s.rows.splice(at, 0, row);
               if (filled(s.rows[s.rows.length - 1])) s.rows.push(blankRow());

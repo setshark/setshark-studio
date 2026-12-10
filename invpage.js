@@ -1,9 +1,9 @@
 // SetShark Studio: Inventory page (stock table + auto-build a set). Uses the shared db from app.js.
-import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf } from './inventory.js?v=202612101209';
-import { pricing } from './app.js?v=202612101209';
-import { getPhoto, openEbay } from './scan.js?v=202612101209';
-import { ebayQuery, soldUrl } from './ebay.js?v=202612101209';
-import { rollup } from './insights.js?v=202612101209';
+import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf, perOf, qtyU, fmtUnits, guessPer, pieceName } from './inventory.js?v=202612101212';
+import { pricing } from './app.js?v=202612101212';
+import { getPhoto, openEbay } from './scan.js?v=202612101212';
+import { ebayQuery, soldUrl } from './ebay.js?v=202612101212';
+import { rollup } from './insights.js?v=202612101212';
 
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
@@ -29,9 +29,9 @@ export function invPage(ctx) {
     const T = invTotals(inv, S);
     tiles.replaceChildren(
       tile('Items', T.items, 'different items'),
-      tile('On hand', T.units.toLocaleString(), 'units'),
+      tile('On hand', (Math.round(T.units * 100) / 100).toLocaleString(), 'units'),
       tile('Cost on hand', $(T.cost), 'value ' + $(T.val)),
-      tile('Free to use', T.free.toLocaleString(), `${T.inSets.toLocaleString()} in sets${T.short ? ` · ${T.short} short` : ''}`, T.short ? 'neg' : ''));
+      tile('Free to use', (Math.round(T.free * 100) / 100).toLocaleString(), `${(Math.round(T.inSets * 100) / 100).toLocaleString()} in sets${T.short ? ` · ${T.short} short` : ''}`, T.short ? 'neg' : ''));
   }
   const tile = (l, v, f, cls) => h('div', {}, h('div', { class: 'l' }, l), h('div', { class: 'v ' + (cls || '') }, String(v)), h('div', { class: 'l' }, f));
 
@@ -75,7 +75,7 @@ export function invPage(ctx) {
     const st = S[it.id];
     const set = (k, v) => { it[k] = v; it.updated = Date.now(); persist(); };
     const inp = (k, extra = {}) => h('input', { value: it[k] ?? '', 'aria-label': k, oninput: e => { set(k, e.target.value); if (k === 'cost' || k === 'val') paintTiles(); }, ...extra });
-    const free = h('td', { class: 'r ' + (st.free < 0 ? 'neg' : ''), title: st.free < 0 ? 'More of this is promised to sets than you have on hand.' : null }, String(st.free));
+    const free = h('td', { class: 'r ' + (st.free < 0 ? 'neg' : ''), title: st.free < 0 ? 'More of this is promised to sets than you have on hand.' : null }, String(st.free) + (st.per > 1 ? ' pcs' : ''));
     const img = h('img', { alt: '', class: 'thumb' });
     if (it.photo) getPhoto(it.photo).then(src => { if (src) img.src = src; else img.remove(); }).catch(() => img.remove()); else img.remove();
     return h('tr', { 'data-inv': it.id, class: U.openId === it.id ? 'open' : null },
@@ -83,9 +83,10 @@ export function invPage(ctx) {
       h('td', { title: (it.certs || []).length ? 'Cert' + (it.certs.length > 1 ? 's ' : ' ') + it.certs.join(', ') : null }, inp('name', { placeholder: 'Item' }), (it.certs || []).length ? h('div', { class: 'certline' }, (it.certs.length > 2 ? it.certs.slice(0, 2).join(', ') + ` +${it.certs.length - 2}` : it.certs.join(', '))) : null),
       h('td', {}, inp('desc', { placeholder: 'Description / condition' })),
       h('td', {}, inp('cat', { list: 'invcats', placeholder: '—' })),
-      h('td', {}, h('input', { class: 'r', value: st.onHand, inputmode: 'numeric', 'aria-label': 'On hand', title: st.sold ? `${st.sold} sold through sets so far` : null,
-        onchange: e => { const v = i0(e.target.value); set('qty', v + st.sold); paintRows(); paintTiles(); } })),
-      h('td', { class: 'r muted', title: st.sets.length ? 'In: ' + st.sets.join(', ') : null }, st.inSets ? String(st.inSets) : '—'),
+      h('td', {}, h('input', { class: 'r', value: Math.round(st.onHandU * 1000) / 1000, inputmode: 'decimal', 'aria-label': 'On hand', title: [st.per > 1 ? `${fmtUnits(it, st.onHandU)} = ${st.onHand} pcs` : '', st.sold ? `${st.sold}${st.per > 1 ? ' pcs' : ''} sold through sets so far` : ''].filter(Boolean).join(' · ') || null,
+        onchange: e => { const v = qtyU(e.target.value); set('qty', qtyU(v + st.sold / st.per)); paintRows(); paintTiles(); } }),
+        st.per > 1 ? h('div', { class: 'certline' }, `${it.unit || 'unit'}s · ${st.onHand} pcs`) : null),
+      h('td', { class: 'r muted', title: st.sets.length ? 'In: ' + st.sets.join(', ') : null }, st.inSets ? String(st.inSets) + (st.per > 1 ? ' pcs' : '') : '—'),
       free,
       h('td', {}, inp('cost', { class: 'r', inputmode: 'decimal', placeholder: '$' })),
       h('td', { title: compTip(it) }, h('div', { class: 'valcell' }, inp('val', { class: 'r', inputmode: 'decimal', placeholder: '$' }),
@@ -160,12 +161,20 @@ export function invPage(ctx) {
       h('div', { class: 'dgrid' },
         fld('name', 'Item', { full: 1 }), fld('desc', 'Description / condition', { full: 1 }),
         fld('cat', 'Category', { list: 'invcats' }),
-        h('label', { class: 'dfield' }, 'On hand', h('input', { class: 'txt', value: st.onHand, inputmode: 'numeric', 'aria-label': 'On hand', onchange: e => { set('qty', i0(e.target.value) + (st.sold || 0)); paintDetail(); } })),
+        h('label', { class: 'dfield' }, perOf(it) > 1 ? `On hand (${it.unit || 'unit'}s)` : 'On hand', h('input', { class: 'txt', value: Math.round(st.onHandU * 1000) / 1000, inputmode: 'decimal', 'aria-label': 'On hand', onchange: e => { set('qty', qtyU(qtyU(e.target.value) + (st.sold || 0) / st.per)); paintDetail(); } })),
         fld('cost', 'Cost each $', { mode: 'decimal' }), fld('val', 'Value each $', { mode: 'decimal' }),
         fld('loc', 'Location', { ph: 'Bin / box' }), fld('tags', 'Tags', { ph: 'comma separated' }),
         fld('notes', 'Notes', { full: 1, area: 1 })),
+      h('div', { class: 'dpieces' },
+        h('b', {}, 'Sold as single pieces?'),
+        h('div', { class: 'note' }, 'For rolls, tubes and lots: inventory counts the ' + (it.unit || 'unit') + 's, sets use single pieces at cost and value ÷ pieces.'),
+        h('div', { class: 'dgrid' },
+          h('label', { class: 'dfield' }, 'Pieces in one', h('input', { class: 'txt', value: it.per || '', inputmode: 'numeric', placeholder: guessPer(it.name) ? String(guessPer(it.name)) : '1 = not split', 'aria-label': 'Pieces per unit', onchange: e => { set('per', i0(e.target.value) > 1 ? i0(e.target.value) : ''); if (!it.unit && perOf(it) > 1) it.unit = /tube/i.test(it.name) ? 'tube' : 'roll'; paintDetail(); } })),
+          h('label', { class: 'dfield' }, 'One is a', h('input', { class: 'txt', value: it.unit || '', placeholder: 'roll', 'aria-label': 'Unit name', oninput: e => set('unit', e.target.value.trim()) })),
+          h('label', { class: 'dfield full' }, 'Each piece is called (in sets)', h('input', { class: 'txt', value: it.piece || '', placeholder: pieceName(it), 'aria-label': 'Piece name', oninput: e => set('piece', e.target.value) }))),
+        perOf(it) > 1 ? h('div', { class: 'note' }, `${fmtUnits(it, st.onHandU)} on hand = ${st.onHand} pieces · each piece costs ${it.cost !== '' ? $2(n(it.cost) / perOf(it)) : '—'}, worth ${it.val !== '' ? $2(n(it.val) / perOf(it)) : '—'}`) : null),
       (it.certs || []).length ? h('div', { class: 'note' }, 'Cert' + (it.certs.length > 1 ? 's: ' : ': ') + it.certs.join(', ')) : null,
-      h('div', { class: 'note' }, `In sets: ${st.inSets || 0}${st.sets.length ? ' (' + st.sets.join(', ') + ')' : ''} · Free: ${st.free}${st.sold ? ` · Sold through sets: ${st.sold}` : ''}`),
+      h('div', { class: 'note' }, `In sets: ${st.inSets || 0}${st.per > 1 ? ' pcs' : ''}${st.sets.length ? ' (' + st.sets.join(', ') + ')' : ''} · Free: ${st.free}${st.per > 1 ? ' pcs' : ''}${st.sold ? ` · Sold through sets: ${st.sold}` : ''}`),
       h('div', { class: 'dcomps' },
         h('div', { class: 'row' }, h('b', { style: 'flex:1' }, 'Comps'), btnRe),
         c && c.estimate !== null && c.estimate !== undefined ? h('div', {},
@@ -268,7 +277,7 @@ export function invPage(ctx) {
     }) }, 'Import CSV'),
     h('button', { class: 'btn', onclick: () => {
       const head = ['Item', 'Description', 'Category', 'On hand', 'In sets', 'Free', 'Cost each', 'Value each', 'Location'];
-      const lines = [head.join(',')].concat(inv.order.map(id => { const it = inv.items[id], s = S[id]; return [it.name, it.desc, it.cat, s.onHand, s.inSets, s.free, it.cost, it.val, it.loc].map(csvCell).join(','); }));
+      const lines = [head.join(',')].concat(inv.order.map(id => { const it = inv.items[id], s = S[id]; return [it.name, it.desc, it.cat, Math.round(s.onHandU * 1000) / 1000, s.inSets, s.free, it.cost, it.val, it.loc].map(csvCell).join(','); }));
       ctx.download('SetShark-inventory-' + new Date().toISOString().slice(0, 10) + '.csv', lines.join('\n'), 'text/csv');
     } }, 'Download CSV'));
 
@@ -276,7 +285,7 @@ export function invPage(ctx) {
   const A = U.ab;
   // Categories that actually have stock, biggest first; default to the biggest so a build doesn't mix categories.
   const catCount = {};
-  for (const id of inv.order) { const it = inv.items[id]; if (it.name && it.cat) catCount[it.cat] = (catCount[it.cat] || 0) + Math.max(0, S[id].onHand); }
+  for (const id of inv.order) { const it = inv.items[id]; if (it.name && it.cat) catCount[it.cat] = (catCount[it.cat] || 0) + Math.max(0, S[id].onHandU); }
   const stockCats = Object.keys(catCount).sort((a, b) => catCount[b] - catCount[a]);
   if (!A.catPicked) A.cat = stockCats.length > 1 ? stockCats[0] : '';
   const out = h('div');

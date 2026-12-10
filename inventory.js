@@ -10,6 +10,34 @@
 export const CATEGORIES = ['Coins', 'Bullion', 'Currency', 'Cards', 'Collectibles', 'Other'];
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
+/* ---------- units that hold pieces (a roll of 50 wheat cents) ----------
+   item.per = pieces in one unit (blank/1 = the item is the piece). item.unit = what one unit is called ("roll").
+   item.piece = what one piece is called in sets ("Wheat cent"). Inventory counts units (rolls, may become 2.6 after
+   pieces sell); sets, the picker and auto-build count pieces, at cost and value ÷ per. */
+export const perOf = it => Math.max(1, i0(it && it.per));
+export const qtyU = v => Math.max(0, Math.round(n(v) * 1000) / 1000);           // unit counts can be fractional (2.6 rolls)
+export const pieceName = it => (it.piece && String(it.piece).trim()) || String(it.name || '').replace(/\b(rolls?|tubes?|bags?|boxes?|lots?|sleeves?)\b(\s+of)?/ig, ' ').replace(/\s+/g, ' ').trim() || it.name || '';
+export const pieceCost = it => (it.cost === '' || it.cost === null || it.cost === undefined) ? '' : Math.round(n(it.cost) / perOf(it) * 10000) / 10000;
+export const pieceVal = it => (it.val === '' || it.val === null || it.val === undefined) ? '' : Math.round(n(it.val) / perOf(it) * 10000) / 10000;
+// Common roll and tube sizes, to fill "pieces per unit" in for you.
+export function guessPer(name) {
+  const t = String(name || '').toLowerCase();
+  if (!/\b(roll|tube)\b/.test(t)) return 0;
+  if (/\b(cent|cents|penny|pennies|wheat|wheaties|lincoln|indian head)\b/.test(t)) return 50;
+  if (/\b(nickel|nickels|buffalo|jefferson)\b/.test(t)) return 40;
+  if (/\b(dime|dimes|mercury|roosevelt)\b/.test(t)) return 50;
+  if (/\b(quarter|quarters|washington)\b/.test(t)) return 40;
+  if (/\b(half|halves|kennedy|franklin|walking liberty)\b/.test(t)) return 20;
+  if (/\b(dollar|dollars|sacagawea|presidential|ike)\b/.test(t)) return 25;
+  if (/\b(silver eagle|eagles|maple|britannia|philharmonic)\b/.test(t)) return /\bmaple|philharmonic\b/.test(t) ? 25 : 20;
+  return 0;
+}
+export function fmtUnits(it, units) {
+  const per = perOf(it); const u = Math.max(0, units);
+  if (per <= 1) return String(Math.round(u * 100) / 100);
+  const pcs = Math.round(u * per), whole = Math.floor(pcs / per), rest = pcs - whole * per, unit = it.unit || 'unit';
+  return `${whole} ${unit}${whole === 1 ? '' : 's'}${rest ? ` + ${rest}` : ''}`;
+}
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 /* ---------- "is this the same item?" ----------
    The scanner words the same thing differently each time ("Adalbert Geiger 5g silver bar" / "5g Adalbert Geiger silver bar"),
@@ -56,8 +84,9 @@ export function newItem(d = {}) {
 }
 
 export function stock(inv, sets) {
+  // Counts are in pieces (for a roll item: single coins); onHandU / freeU are the same in units (rolls).
   const out = {};
-  for (const id of inv.order) out[id] = { sold: 0, inSets: 0, sets: [] };
+  for (const id of inv.order) out[id] = { sold: 0, inSets: 0, sets: [], per: perOf(inv.items[id]) };
   for (const s of Object.values(sets || {})) {
     for (const r of s.rows || []) {
       const st = r.invId && out[r.invId];
@@ -69,21 +98,21 @@ export function stock(inv, sets) {
   }
   for (const id of inv.order) {
     const it = inv.items[id], st = out[id];
-    st.onHand = i0(it.qty) - st.sold;
+    st.onHand = Math.round(qtyU(it.qty) * st.per) - st.sold;
     st.free = st.onHand - st.inSets;
+    st.onHandU = st.onHand / st.per; st.freeU = st.free / st.per;
   }
   return out;
 }
-
 export function invTotals(inv, st) {
   const t = { items: 0, units: 0, cost: 0, val: 0, free: 0, inSets: 0, short: 0 };
   for (const id of inv.order) {
     const it = inv.items[id], s = st[id];
     if (!it || (!it.name && !i0(it.qty))) continue;
     t.items++;
-    const u = Math.max(0, s.onHand);
+    const u = Math.max(0, s.onHandU);
     t.units += u; t.cost += u * n(it.cost); t.val += u * (n(it.val) || n(it.cost));
-    t.free += Math.max(0, s.free); t.inSets += s.inSets;
+    t.free += Math.max(0, s.freeU); t.inSets += s.inSets / s.per;
     if (s.free < 0) t.short++;
   }
   return t;
@@ -97,7 +126,7 @@ export function addToInv(inv, d) {
   if (hit) {
     // Same slab again (its cert is already on this row): never count it twice.
     if (d.cert && (hit.certs || []).includes(String(d.cert).toUpperCase())) return { item: hit, merged: true, repeat: true };
-    const add = i0(d.qty) || 1, had = i0(hit.qty);
+    const add = qtyU(d.qty) || 1, had = qtyU(hit.qty);
     if (d.cost !== '' && d.cost !== undefined && d.cost !== null) {
       // Average the cost over everything received, so true-cost purchases blend in correctly.
       hit.cost = hit.cost === '' || !had ? n(d.cost) : Math.round(((had * n(hit.cost)) + add * n(d.cost)) / (had + add) * 100) / 100;
@@ -110,7 +139,7 @@ export function addToInv(inv, d) {
     hit.updated = Date.now();
     return { item: hit, merged: true };
   }
-  const it = newItem({ name: d.name || '', desc: d.desc || '', cat: d.cat || guessCat(d.name + ' ' + (d.desc || '')), qty: i0(d.qty) || 1, cost: d.cost ?? '', val: d.val ?? '', photo: d.photo || null, comp: d.comp || null, certs: d.cert ? [String(d.cert).toUpperCase()] : [] });
+  const it = newItem({ name: d.name || '', desc: d.desc || '', cat: d.cat || guessCat(d.name + ' ' + (d.desc || '')), qty: qtyU(d.qty) || 1, per: d.per || guessPer(d.name) || '', unit: d.unit || (guessPer(d.name) ? (/tube/i.test(d.name) ? 'tube' : 'roll') : ''), cost: d.cost ?? '', val: d.val ?? '', photo: d.photo || null, comp: d.comp || null, certs: d.cert ? [String(d.cert).toUpperCase()] : [] });
   inv.items[it.id] = it; inv.order.unshift(it.id);
   return { item: it, merged: false };
 }
@@ -194,7 +223,7 @@ export function matches(it, st, f) {
 export function bakeSold(inv, set) {
   for (const r of set.rows || []) {
     const it = r.invId && inv.items[r.invId];
-    if (it) it.qty = Math.max(0, i0(it.qty) - Math.min(i0(r.sold), i0(r.qty)));
+    if (it) it.qty = qtyU(qtyU(it.qty) - Math.min(i0(r.sold), i0(r.qty)) / perOf(it));
   }
 }
 
@@ -224,7 +253,7 @@ export function autoBuild(inv, sets, opts) {
 
   const S = stock(inv, sets);
   const pool = inv.order.map(id => inv.items[id]).filter(it => it && it.name && (!o.cats.length || o.cats.includes(it.cat || 'Other')) && (!o.only || o.only.has(it.id)))
-    .map(it => ({ it, cost: n(it.cost), val: n(it.val) || n(it.cost), left: Math.max(0, o.onlyFree ? S[it.id].free : S[it.id].onHand) }))
+    .map(it => ({ it, cost: n(pieceCost(it)), val: n(pieceVal(it)) || n(pieceCost(it)), left: Math.max(0, o.onlyFree ? S[it.id].free : S[it.id].onHand) }))
     .filter(x => x.left > 0 && (x.cost > 0 || x.val > 0));
   if (!pool.length) return { rows: [], warn: ['No stock to build from. Add items with a cost or value first' + (o.cats.length || o.only ? ', or loosen the filters.' : '.')] };
 
@@ -305,6 +334,6 @@ export function autoBuild(inv, sets, opts) {
   }
   const rows = [...byItem.values()]
     .sort((a, b) => order[a.type] - order[b.type] || b.x.val - a.x.val)
-    .map(t => ({ invId: t.x.it.id, name: t.x.it.name, desc: t.x.it.desc, qty: t.qty, cost: t.x.it.cost === '' ? '' : n(t.x.it.cost), val: t.x.it.val === '' ? '' : n(t.x.it.val), type: t.type }));
+    .map(t => ({ invId: t.x.it.id, name: perOf(t.x.it) > 1 ? pieceName(t.x.it) : t.x.it.name, desc: t.x.it.desc, qty: t.qty, cost: pieceCost(t.x.it), val: pieceVal(t.x.it), type: t.type }));
   return { rows, warn, budget, hitBudget, opts: o };
 }

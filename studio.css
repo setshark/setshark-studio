@@ -218,3 +218,4 @@ tr.open td{background:#ECFDF8}
 .dsrc{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 .dsrc a{display:block;padding:6px 8px;border:1px solid #E2E8F0;border-radius:8px;color:#0F1B33;text-decoration:none;font-size:13px}
 .dsrc a:hover{border-color:#14B8A6}
+.dpieces{border-top:1px solid #E2E8F0;padding-top:10px;display:flex;flex-direction:column;gap:6px}
