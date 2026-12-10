@@ -1,9 +1,9 @@
 // SetShark Studio: Inventory page (stock table + auto-build a set). Uses the shared db from app.js.
-import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf, perOf, qtyU, fmtUnits, guessPer, pieceName, swapOptions, swapRow, swapMenu } from './inventory.js?v=202612101248';
-import { pricing } from './app.js?v=202612101248';
-import { getPhoto, openEbay } from './scan.js?v=202612101248';
-import { ebayQuery, soldUrl } from './ebay.js?v=202612101248';
-import { rollup } from './insights.js?v=202612101248';
+import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf, perOf, qtyU, fmtUnits, guessPer, pieceName, swapOptions, swapRow, swapMenu } from './inventory.js?v=202612101308';
+import { pricing } from './app.js?v=202612101308';
+import { getPhoto, openEbay } from './scan.js?v=202612101308';
+import { ebayQuery, soldUrl } from './ebay.js?v=202612101308';
+import { rollup } from './insights.js?v=202612101308';
 
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
@@ -37,7 +37,7 @@ export function invPage(ctx) {
   const tile = (l, v, f, cls) => h('div', {}, h('div', { class: 'l' }, l), h('div', { class: 'v ' + (cls || '') }, String(v)), h('div', { class: 'l' }, f));
 
   /* ---------- table ---------- */
-  const tbody = h('tbody');
+  const tbody = h('tbody', { onkeydown: e => { if (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') moveIn(e); } });
   const visible = () => {
     const list = inv.order.map(id => inv.items[id]).filter(it => it && (!it.name || matches(it, S[it.id], U.f)) && (it.name || !anyFilter()));
     const key = { name: it => (it.name || '').toLowerCase(), cat: it => (it.cat || '').toLowerCase(), onHand: it => S[it.id].onHand, free: it => S[it.id].free, cost: it => n(it.cost), val: it => n(it.val), added: it => -it.added }[U.sort];
@@ -71,6 +71,16 @@ export function invPage(ctx) {
       else toast(`${it.name}: no reliable comps found. Value left as is.`);
       it.updated = Date.now(); persist(); paintTiles(); paintRows(); if (U.openId === it.id) paintDetail();
     } catch (e) { toast((e && e.message) || 'Couldn\'t re-check comps.'); btn.disabled = false; btn.textContent = '↻'; btn.classList.remove('busy'); }
+  }
+  function moveIn(e) {
+    if (!(e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) return;
+    const td = e.target.closest('td'), tr = e.target.closest('tr');
+    if (!td || !tr) return;
+    const col = [...tr.children].indexOf(td), to = e.key === 'ArrowUp' ? tr.previousElementSibling : tr.nextElementSibling;
+    e.preventDefault();
+    if (e.key === 'Enter') e.target.dispatchEvent(new Event('change', { bubbles: true }));
+    const next = to && to.children[col] && to.children[col].querySelector('input:not([type=checkbox])');
+    if (next) { next.focus(); next.select(); }
   }
   function row(it) {
     const st = S[it.id];

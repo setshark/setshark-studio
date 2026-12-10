@@ -1,13 +1,13 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612101248';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert } from './inventory.js?v=202612101248';
-import { ebayComp } from './ebay.js?v=202612101248';
-import { invPage } from './invpage.js?v=202612101248';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101248';
-import { emptyBuys, importWins } from './purchases.js?v=202612101248';
-import { insightsPage } from './insights.js?v=202612101248';
+import { mountScan } from './scan.js?v=202612101308';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert } from './inventory.js?v=202612101308';
+import { ebayComp } from './ebay.js?v=202612101308';
+import { invPage } from './invpage.js?v=202612101308';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101308';
+import { emptyBuys, importWins } from './purchases.js?v=202612101308';
+import { insightsPage } from './insights.js?v=202612101308';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -625,7 +625,7 @@ export function start(root, opts = {}) {
   }
   function focusCell(r, c) {
     const el = root.querySelector(`[data-r="${r}"][data-c="${c}"]`);
-    if (el) el.focus();
+    if (el) { el.focus(); if (el.select && el.tagName === 'INPUT') el.select(); }   // highlighted, so typing replaces it
   }
 
   function onKey(e, s) {
