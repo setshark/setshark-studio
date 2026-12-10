@@ -1,3 +1,4 @@
+import { sameItem } from './inventory.js?v=202612101141';
 // SetShark Studio: camera scanner. Place an item in frame; when the picture holds still and differs
 // from the empty table (and from the last item), it captures, identifies it, finds sold comps and adds a row.
 // The api object is supplied by index.html (Firebase callables); this file makes no network calls itself.
@@ -38,10 +39,19 @@ export async function getPhoto(id) {
 function cacheGet(key) {
   try { const c = JSON.parse(localStorage.getItem(COMP_CACHE) || '{}')[key]; return c && Date.now() - c.at < COMP_TTL ? c.v : null; } catch { return null; }
 }
-function cachePut(key, v) {
+// The same item worded differently ("5g Geiger bar" / "Geiger 5 g bar") finds the earlier price too.
+function cacheFind(I) {
   try {
     const all = JSON.parse(localStorage.getItem(COMP_CACHE) || '{}');
-    all[key] = { at: Date.now(), v };
+    let best = null;
+    for (const k in all) { const c = all[k]; if (!c.n || Date.now() - c.at >= COMP_TTL) continue; if (sameItem({ name: c.n, desc: c.d }, { name: I.name, desc: I.description }) && (!best || c.at > best.at)) best = c; }
+    return best ? best.v : null;
+  } catch { return null; }
+}
+function cachePut(key, v, I) {
+  try {
+    const all = JSON.parse(localStorage.getItem(COMP_CACHE) || '{}');
+    all[key] = { at: Date.now(), v, n: I ? I.name || '' : '', d: I ? I.description || '' : '' };
     const keys = Object.keys(all); if (keys.length > 400) keys.sort((a, b) => all[a].at - all[b].at).slice(0, keys.length - 400).forEach(k => delete all[k]);
     localStorage.setItem(COMP_CACHE, JSON.stringify(all));
   } catch { /* ignore */ }
@@ -115,7 +125,7 @@ export async function readBarcode(dataUrl) {
 }
 const stripCert = d => String(d || '').replace(/\s*[(,;]?\s*cert(ificate)?\s*(no\.?|#|number)?\s*[:#]?\s*[0-9A-Z-]{6,}\)?/i, '').trim();
 
-export function mountScan(host, { api, onAdd, onUndo, toast, h, findCert }) {
+export function mountScan(host, { api, onAdd, onUndo, onRecomp, knownComp, toast, h, findCert }) {
   const state = { stream: null, timer: null, watcher: makeWatcher(), items: [], auto: true, autoAdd: localStorage.getItem('ssStudio.autoAdd') !== '0', devices: [], deviceId: localStorage.getItem('ssStudio.cam') || '', compMode: localStorage.getItem('ssStudio.compMode') || 'auto', lastAdded: null };
   // The whole camera picture is always shown at its own shape, never cropped to fill a box (that made it look ~2x zoomed).
   // The frame shape is a guide drawn on top; only what's inside the guide is sent, at the camera's full resolution.
@@ -287,8 +297,11 @@ export function mountScan(host, { api, onAdd, onUndo, toast, h, findCert }) {
         if (where) { it.status = 'dup'; it.dup = where; paint(); return; }   // stop before paying for comps
       }
       const key = compKey(it.id_);
-      it.comp = cacheGet(key);
-      if (!it.comp && state.compMode === 'auto') { it.status = 'comping'; paint(); it.comp = await api.comps(it.id_); if (it.comp) cachePut(key, it.comp); }
+      // Same item already priced (this session, the cache, or a row that has comps): reuse that price so repeat scans agree.
+      const twinComp = (state.items.find(o => o !== it && o.comp && o.id_ && sameItem({ name: o.id_.name, desc: o.id_.description }, { name: it.id_.name, desc: it.id_.description })) || {}).comp;
+      it.comp = cacheGet(key) || twinComp || cacheFind(it.id_) || (knownComp ? knownComp({ name: it.id_.name, desc: it.id_.description }) : null);
+      if (it.comp) it.compReused = true;
+      if (!it.comp && state.compMode === 'auto') { it.status = 'comping'; paint(); it.comp = await api.comps(it.id_); if (it.comp) cachePut(key, it.comp, it.id_); }
       if (it.gone) return;
       it.status = 'ready'; paint();
       if (state.autoAdd && (it.id_.confidence ?? 0) >= 0.6) add(it);
@@ -297,9 +310,13 @@ export function mountScan(host, { api, onAdd, onUndo, toast, h, findCert }) {
     }
   }
   async function getComps(it) {
-    try { it.status = 'comping'; paint(); it.comp = await api.comps(it.id_); if (it.comp) cachePut(compKey(it.id_), it.comp); }
+    const prev = it.comp && it.comp.estimate !== null && it.comp.estimate !== undefined ? `$${it.comp.estimate} (${it.comp.basis || 'comps'})` : '';
+    const was = it.status;
+    try { it.status = 'comping'; paint(); it.comp = await api.comps(prev ? { ...it.id_, recheck: prev } : it.id_); if (it.comp) { cachePut(compKey(it.id_), it.comp, it.id_); it.compReused = false; } }
     catch (e) { toast((e && e.message) || 'Couldn\'t get comps.'); }
-    it.status = 'ready'; paint();
+    it.status = was === 'comping' ? 'ready' : was; paint();
+    // Already added: put the new value on the row it went to.
+    if (it.added && it.comp && it.comp.estimate !== null && it.comp.estimate !== undefined && onRecomp) onRecomp(it.addRes, it.comp);
   }
   function sameAsLast() {
     if (!state.lastAdded) { toast('Nothing added yet.'); return; }
@@ -341,8 +358,9 @@ export function mountScan(host, { api, onAdd, onUndo, toast, h, findCert }) {
           h('button', { class: 'btn small', title: 'Use if the number was misread and this is a different slab', onclick: () => { it.status = 'ready'; it.forceAdd = true; paint(); } }, 'It\'s a different slab'),
           h('button', { class: 'btn small', onclick: () => { state.items = state.items.filter(x => x !== it); paint(); } }, 'Dismiss')) : null,
         comp ? h('div', { style: 'font-size:12.5px' },
+          it.status !== 'comping' ? h('button', { class: 'btn small', style: 'float:right;margin-left:6px', title: 'Look up recent sold prices again', onclick: () => getComps(it) }, '↻ Re-check comps') : null,
           h('b', {}, money(comp.estimate)), comp.low || comp.high ? h('span', { class: 'note' }, ` range ${money(comp.low)}–${money(comp.high)}`) : null,
-          h('span', { class: 'note' }, ` · ${comp.basis || 'comps'} · ${comp.confidence || ''} confidence`),
+          h('span', { class: 'note' }, ` · ${comp.basis || 'comps'} · ${comp.confidence || ''} confidence${it.compReused ? ' · same as your earlier scan' : ''}`),
           comp.note ? h('div', { class: 'note' }, comp.note) : null,
           (comp.sources && comp.sources.length) ? h('div', { class: 'note', style: 'display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:2px' }, 'Sources:', comp.sources.slice(0, 5).map(s => h('a', { href: s.url, target: '_blank', rel: 'noopener', title: s.title || s.url }, (s.price ? money(s.price) + ' ' : '') + (s.venue || hostOf(s.url))))) : null) : null,
         it.status === 'ready' && !it.added ? h('div', { class: 'row', style: 'gap:6px' },

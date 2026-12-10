@@ -1,12 +1,12 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612101136';
-import { emptyInv, addToInv, bakeSold, stock, sameItem } from './inventory.js?v=202612101136';
-import { invPage } from './invpage.js?v=202612101136';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101136';
-import { emptyBuys, importWins } from './purchases.js?v=202612101136';
-import { insightsPage } from './insights.js?v=202612101136';
+import { mountScan } from './scan.js?v=202612101141';
+import { emptyInv, addToInv, bakeSold, stock, sameItem } from './inventory.js?v=202612101141';
+import { invPage } from './invpage.js?v=202612101141';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101141';
+import { emptyBuys, importWins } from './purchases.js?v=202612101141';
+import { insightsPage } from './insights.js?v=202612101141';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -392,7 +392,7 @@ export function start(root, opts = {}) {
   function scanButton() {
     return opts.api ? h('button', { class: 'btn' + (scanOpen ? ' primary' : ''), onclick: () => {
       scanOpen = !scanOpen;
-      if (scanOpen && !scanUI) scanUI = mountScan(scanHost, { api: opts.api, onAdd: d => page === 'inv' ? addScannedInv(d) : page === 'ord' ? addScannedOrd(d) : addScanned(d), onUndo: undoScanned, toast, h, findCert });
+      if (scanOpen && !scanUI) scanUI = mountScan(scanHost, { api: opts.api, onAdd: d => page === 'inv' ? addScannedInv(d) : page === 'ord' ? addScannedOrd(d) : addScanned(d), onUndo: undoScanned, onRecomp: recompScanned, knownComp, toast, h, findCert });
       if (!scanOpen && scanUI) { scanUI.destroy(); scanUI = null; scanHost.replaceChildren(); }
       render();
     } }, scanOpen ? 'Close scanner' : (page === 'inv' ? 'Scan into inventory' : page === 'ord' ? 'Scan items received' : 'Scan items')) : null;
@@ -417,6 +417,19 @@ export function start(root, opts = {}) {
     persist(); render();
     toast(r.merged ? `Another ${r.item.name}: now ${r.item.qty} received.` : `Added ${r.item.name || 'item'} to inventory${d.val !== '' && d.val !== undefined ? ' at ' + money(+d.val) : ''}.`);
     return { merged: r.merged, repeat: r.repeat, kind: 'inv', id: r.item.id, cert: d.cert || '' };
+  }
+  // A comp already on a matching inventory row (checked in the last 7 days), so a repeat scan shows the same price.
+  function knownComp(d) {
+    for (const id of db.inv.order) { const it = db.inv.items[id]; if (it && it.comp && it.comp.estimate !== null && it.comp.estimate !== undefined && it.comp.at && Date.now() - it.comp.at < 7 * 864e5 && sameItem(it, d)) return it.comp; }
+    return null;
+  }
+  // A scanned card's comps were re-checked after it was added: update the row it went to.
+  function recompScanned(res, c) {
+    if (!res) return;
+    const comp = { estimate: c.estimate, low: c.low, high: c.high, basis: c.basis, confidence: c.confidence, note: c.note, at: Date.now(), sources: (c.sources || []).slice(0, 6) };
+    if (res.kind === 'inv') { const it = db.inv.items[res.id]; if (it) { it.val = c.estimate; it.comp = comp; } }
+    if (res.kind === 'set') { const st = db.sets[res.set]; const r = st && st.rows.find(x => x.id === res.row); if (r) { r.val = c.estimate; r.comp = comp; } }
+    persist(); render(); toast(`Value updated to ${money(c.estimate)}.`);
   }
   // Undo one scanned add (the Scanned list's "Undo add"). Returns true when done.
   function undoScanned(res) {
@@ -447,7 +460,7 @@ export function start(root, opts = {}) {
     persist(true); goPage('sets'); toast('Set made from inventory. Check it, then copy it for Whatnot.');
   }
   const invCtx = {
-    db, h, toast, ui: invUI, persist: now => persist(now), render: () => render(), pickFile: (a, cb) => pickFile(a, cb), download: (a, b, c) => download(a, b, c),
+    db, h, toast, api: opts.api || null, ui: invUI, persist: now => persist(now), render: () => render(), pickFile: (a, cb) => pickFile(a, cb), download: (a, b, c) => download(a, b, c),
     parseTable, rowsFromTable, scanButton: () => scanButton(), scanArea: () => scanOpen ? scanHost : null, dockScan: el => { if (scanUI && scanUI.dock) scanUI.dock(el); }, scanning: () => !!(scanOpen && scanUI), createSet: createSetFromBuild
   };
   function invPicker(s) {

@@ -1,8 +1,8 @@
 // SetShark Studio: Inventory page (stock table + auto-build a set). Uses the shared db from app.js.
-import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf } from './inventory.js?v=202612101136';
-import { pricing } from './app.js?v=202612101136';
-import { getPhoto } from './scan.js?v=202612101136';
-import { rollup } from './insights.js?v=202612101136';
+import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf } from './inventory.js?v=202612101141';
+import { pricing } from './app.js?v=202612101141';
+import { getPhoto } from './scan.js?v=202612101141';
+import { rollup } from './insights.js?v=202612101141';
 
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
@@ -49,6 +49,27 @@ export function invPage(ctx) {
     if (!inv.order.length) tbody.append(h('tr', {}, h('td', { colspan: 12, class: 'empty' }, 'No stock yet. Add items, scan them with the camera, or paste rows from a spreadsheet (Item, Description, Qty, Cost, Value).')));
     else if (!list.length) tbody.append(h('tr', {}, h('td', { colspan: 12, class: 'empty' }, 'Nothing matches that search.')));
   }
+  const compTip = it => {
+    const c = it.comp; if (!c) return null;
+    const lines = [`Comp ${c.estimate === null || c.estimate === undefined ? 'none' : $2(+c.estimate)}${c.low || c.high ? ` (range ${$2(+c.low || 0)}–${$2(+c.high || 0)})` : ''} · ${c.basis || ''} · ${c.confidence || ''} confidence`];
+    if (c.at) lines.push('Checked ' + new Date(c.at).toLocaleDateString());
+    for (const x of (c.sources || []).slice(0, 5)) if (x.price) lines.push(`${$2(+x.price)} ${x.venue || ''}${x.date ? ' · ' + x.date : ''}`);
+    if (c.note) lines.push(c.note);
+    return lines.join('\n');
+  };
+  // Re-check comps for one row: a fresh lookup (recent sales first); the new estimate replaces Value.
+  async function recheck(it, btn) {
+    if (btn.disabled) return;
+    btn.disabled = true; btn.textContent = '…'; btn.classList.add('busy');
+    try {
+      const prev = n(it.val) ? $2(n(it.val)) : '';
+      const r = await ctx.api.comps({ name: it.name, description: it.desc, search_query: `${it.name} ${it.desc || ''}`.trim(), category: it.cat || '', recheck: prev ? `${prev}${it.comp && it.comp.basis ? ' (' + it.comp.basis + ')' : ''}` : '' });
+      it.comp = r ? { estimate: r.estimate, low: r.low, high: r.high, basis: r.basis, confidence: r.confidence, note: r.note, at: Date.now(), sources: (r.sources || []).slice(0, 6) } : it.comp;
+      if (r && r.estimate !== null && r.estimate !== undefined) { it.val = r.estimate; toast(`${it.name}: ${$2(r.estimate)}${r.low || r.high ? ` (range ${$2(+r.low || 0)}–${$2(+r.high || 0)})` : ''} · ${r.basis}. Was ${prev || 'blank'}.`); }
+      else toast(`${it.name}: no reliable comps found. Value left as is.`);
+      it.updated = Date.now(); persist(); paintTiles(); paintRows();
+    } catch (e) { toast((e && e.message) || 'Couldn\'t re-check comps.'); btn.disabled = false; btn.textContent = '↻'; btn.classList.remove('busy'); }
+  }
   function row(it) {
     const st = S[it.id];
     const set = (k, v) => { it[k] = v; it.updated = Date.now(); persist(); };
@@ -66,7 +87,8 @@ export function invPage(ctx) {
       h('td', { class: 'r muted', title: st.sets.length ? 'In: ' + st.sets.join(', ') : null }, st.inSets ? String(st.inSets) : '—'),
       free,
       h('td', {}, inp('cost', { class: 'r', inputmode: 'decimal', placeholder: '$' })),
-      h('td', { title: it.comp && it.comp.estimate !== undefined ? `Comp ${$2(+it.comp.estimate || 0)}${it.comp.basis ? ' · ' + it.comp.basis : ''}` : null }, inp('val', { class: 'r', inputmode: 'decimal', placeholder: '$' })),
+      h('td', { title: compTip(it) }, h('div', { class: 'valcell' }, inp('val', { class: 'r', inputmode: 'decimal', placeholder: '$' }),
+        ctx.api ? h('button', { class: 'recomp', title: 'Re-check comps (recent sold prices)', 'aria-label': 'Re-check comps for ' + (it.name || 'item'), onclick: e => recheck(it, e.currentTarget) }, '↻') : null)),
       h('td', { title: (() => { const t = traitsOf({ ...it, tags: '' }); return t.length ? 'Detected: ' + t.join(', ') : null; })() }, inp('tags', { placeholder: 'tags, comma' })),
       h('td', {}, inp('loc', { placeholder: 'Bin / box' })),
       h('td', {}, h('button', { class: 'del', title: 'Delete item', onclick: () => {

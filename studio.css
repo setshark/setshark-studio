@@ -190,3 +190,8 @@ table.insgrid{min-width:760px}
 .scanside .grip{position:absolute;left:0;top:0;bottom:0;width:8px;cursor:col-resize;border-left:3px solid #D6E3F3;border-radius:2px}
 .scanside .grip:hover,.scanside .grip:focus{border-left-color:#14B8A6;outline:none}
 @media (max-width:980px){.scanwrap{flex-wrap:wrap}.scanside{width:auto!important}.scanside .grip{display:none}}
+
+.valcell{display:flex;align-items:center;gap:2px}
+.recomp{border:0;background:none;color:#64748B;cursor:pointer;font-size:14px;padding:2px 4px;border-radius:4px}
+.recomp:hover{background:#EAF2FC;color:#0E7C70}
+.recomp.busy{color:#14B8A6;cursor:wait}
