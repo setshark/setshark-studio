@@ -90,15 +90,30 @@ export function mountScan(host, { api, onAdd, toast, h }) {
   const state = { stream: null, timer: null, watcher: makeWatcher(), items: [], auto: true, autoAdd: localStorage.getItem('ssStudio.autoAdd') !== '0', devices: [], deviceId: localStorage.getItem('ssStudio.cam') || '', compMode: localStorage.getItem('ssStudio.compMode') || 'auto', lastAdded: null };
   // The whole camera picture is shown (contain), whatever its shape (an OBS virtual camera on a 9:16 canvas is tall).
   // Zoom crops to the centre, in the preview and in what's captured, so a small item can fill the frame.
-  const video = h('video', { playsinline: true, muted: true, autoplay: true, style: 'width:100%;height:100%;object-fit:contain;display:block;transform-origin:50% 50%' });
-  const vwrap = h('div', { style: 'overflow:hidden;border-radius:10px;background:#0F1B33;height:min(56vh,460px)' }, video);
+  const video = h('video', { playsinline: true, muted: true, autoplay: true, style: 'width:100%;height:100%;display:block;transform-origin:50% 50%' });
+  // Frame shape: slabs and cards are tall, so 4:5 by default; 9:16 for very tall items; Full = the whole camera picture.
+  const FRAMES = { '4:5': 4 / 5, '9:16': 9 / 16, full: 0 };
+  let frame = FRAMES[localStorage.getItem('ssStudio.frame')] !== undefined ? localStorage.getItem('ssStudio.frame') : '4:5';
+  const vwrap = h('div', { style: 'overflow:hidden;border-radius:10px;background:#0F1B33;margin:0 auto;max-width:100%' }, video);
+  const applyFrame = () => {
+    const a = FRAMES[frame];
+    if (a) { vwrap.style.aspectRatio = String(a); vwrap.style.height = 'min(74vh,720px)'; vwrap.style.width = 'auto'; video.style.objectFit = 'cover'; }
+    else { vwrap.style.aspectRatio = ''; vwrap.style.height = 'min(60vh,560px)'; vwrap.style.width = '100%'; video.style.objectFit = 'contain'; }
+  };
+  const frameSel = h('select', { class: 'txt', 'aria-label': 'Frame shape', onchange: e => { frame = e.target.value; localStorage.setItem('ssStudio.frame', frame); applyFrame(); } },
+    ...[['4:5', 'Frame 4:5 (slabs, cards)'], ['9:16', 'Frame 9:16 (tall)'], ['full', 'Full camera picture']].map(([v, l]) => h('option', { value: v, selected: v === frame ? true : null }, l)));
   let zoom = Math.min(4, Math.max(1, parseFloat(localStorage.getItem('ssStudio.zoom')) || 1));
   const zoomVal = h('b', {}, zoom.toFixed(1) + '×');
   const applyZoom = () => { video.style.transform = zoom > 1 ? `scale(${zoom})` : ''; zoomVal.textContent = zoom.toFixed(1) + '×'; };
   const zoomIn = h('label', { class: 'lab', style: 'flex:1;min-width:180px' }, 'Zoom',
     h('input', { type: 'range', min: 1, max: 4, step: 0.1, value: zoom, style: 'flex:1', 'aria-label': 'Zoom', oninput: e => { zoom = +e.target.value; localStorage.setItem('ssStudio.zoom', String(zoom)); applyZoom(); state.watcher && state.watcher.reset && state.watcher.reset(); } }), zoomVal);
   // Centre crop of the camera frame for the current zoom: [sx, sy, sw, sh].
-  const cropOf = (w, hh) => { const sw = w / zoom, sh = hh / zoom; return [(w - sw) / 2, (hh - sh) / 2, sw, sh]; };
+  const cropOf = (w, hh) => {
+    let sw = w / zoom, sh = hh / zoom;
+    const a = FRAMES[frame];
+    if (a) { if (sw / sh > a) sw = sh * a; else sh = sw / a; }   // centre crop to the frame shape, same as the preview's cover
+    return [(w - sw) / 2, (hh - sh) / 2, sw, sh];
+  };
   const small = document.createElement('canvas'); small.width = SMALL_W; small.height = SMALL_H;
   const sctx = small.getContext('2d', { willReadFrequently: true });
   const statusEl = h('div', { class: 'note', 'aria-live': 'polite' }, 'Camera off.');
@@ -119,11 +134,11 @@ export function mountScan(host, { api, onAdd, toast, h }) {
     document.body.append(inp); inp.click();
   } }, 'Or upload photos');
 
-  applyZoom();
+  applyZoom(); applyFrame();
   host.replaceChildren(h('div', { class: 'card scangrid' },
     h('div', { style: 'display:flex;flex-direction:column;gap:8px' },
       h('h3', { style: 'margin:0' }, 'Scan items'),
-      vwrap, h('div', { class: 'row' }, zoomIn), meter, statusEl,
+      vwrap, h('div', { class: 'row' }, frameSel, zoomIn), meter, statusEl,
       h('div', { class: 'row' }, startBtn, camSel),
       h('div', { class: 'row' }, capBtn, sameBtn, baseBtn, upload),
       h('div', { class: 'row' }, autoChk, addChk, compSel),
