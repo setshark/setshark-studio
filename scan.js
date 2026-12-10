@@ -1,4 +1,4 @@
-import { sameItem, certFromBarcode, certKey } from './inventory.js?v=202612101400';
+import { sameItem, certFromBarcode, certKey } from './inventory.js?v=202612101412';
 // SetShark Studio: camera scanner. Place an item in frame; when the picture holds still and differs
 // from the empty table (and from the last item), it captures, identifies it, finds sold comps and adds a row.
 // The api object is supplied by index.html (Firebase callables); this file makes no network calls itself.
@@ -130,6 +130,15 @@ export async function readBarcode(dataUrl) {
     }
   } catch { /* no barcode */ }
   return '';
+}
+// Slabs: grade in the title ("1921-D Morgan dollar MS65") and a description of just grader and grade ("PCGS MS65").
+export function slabText(I) {
+  const grader = String(I.grader || '').trim(), grade = String(I.grade || '').replace(/\s+/g, ' ').trim();
+  if (!grader || !grade) return I;
+  const key = t => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!key(I.name).includes(key(grade))) I.name = `${String(I.name || '').trim()} ${grade}`.trim();
+  I.description = `${grader.toUpperCase() === grader ? grader : grader.toUpperCase()} ${grade}`;
+  return I;
 }
 const stripCert = d => String(d || '').replace(/\s*[(,;]?\s*cert(ificate)?\s*(no\.?|#|number)?\s*[:#]?\s*[0-9A-Z-]{6,}\)?/i, '').trim();
 
@@ -309,6 +318,7 @@ export function mountScan(host, { api, onAdd, onUndo, onRecomp, knownComp, toast
       // Barcode and printed number disagree: show both; the printed one is used when the barcode one is already taken.
       if (bcCert && lc && certKey(bcCert) !== certKey(lc)) it.certOther = lc;
       if (it.id_.description) it.id_.description = stripCert(it.id_.description);
+      slabText(it.id_);
       // Auto-capture, the table never cleared, and it's the same item as the last auto capture: the item was nudged, not swapped.
       if (how === 'auto' && !fresh && !it.cert && state.lastAuto && sameItem({ name: state.lastAuto.name, desc: state.lastAuto.description }, { name: it.id_.name, desc: it.id_.description })) {
         it.status = 'same'; paint(); return;

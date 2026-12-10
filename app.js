@@ -1,14 +1,14 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612101400';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X } from './inventory.js?v=202612101400';
-import { ebayComp } from './ebay.js?v=202612101400';
-import { resizableColumns } from './cols.js?v=202612101400';
-import { invPage } from './invpage.js?v=202612101400';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101400';
-import { emptyBuys, importWins } from './purchases.js?v=202612101400';
-import { insightsPage } from './insights.js?v=202612101400';
+import { mountScan } from './scan.js?v=202612101412';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X } from './inventory.js?v=202612101412';
+import { ebayComp } from './ebay.js?v=202612101412';
+import { resizableColumns } from './cols.js?v=202612101412';
+import { invPage } from './invpage.js?v=202612101412';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101412';
+import { emptyBuys, importWins } from './purchases.js?v=202612101412';
+import { insightsPage } from './insights.js?v=202612101412';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
