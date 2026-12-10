@@ -1,4 +1,4 @@
-import { sameItem } from './inventory.js?v=202612101156';
+import { sameItem } from './inventory.js?v=202612101207';
 // SetShark Studio: camera scanner. Place an item in frame; when the picture holds still and differs
 // from the empty table (and from the last item), it captures, identifies it, finds sold comps and adds a row.
 // The api object is supplied by index.html (Firebase callables); this file makes no network calls itself.
@@ -33,6 +33,12 @@ export async function getPhoto(id) {
     const db = await photoDb();
     return await new Promise(res => { const q = db.transaction('photos').objectStore('photos').get(id); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); });
   } catch { return null; }
+}
+
+// eBay pages open in one separate window (reused), not a tab in the Studio window.
+export function openEbay(url) {
+  const w = window.open(url, 'ssEbayComps', 'popup=yes,width=1100,height=900');
+  if (w) { try { w.focus(); } catch { /* ignore */ } } else window.open(url, '_blank', 'noopener');
 }
 
 /* ---------- comp cache (same item scanned again costs nothing) ---------- */
@@ -80,7 +86,8 @@ export function makeWatcher(o = {}) {
   const T_ITEM = o.itemThreshold ?? 0.035;   // differs from empty table / last item
   const T_STILL = o.stillThreshold ?? 0.012; // frame-to-frame movement allowed while "still"
   const HOLD = o.holdMs ?? 700;
-  const T_SWAP = o.swapThreshold ?? 0.18;    // without clearing the table, the picture must change this much to count as a new item
+  const T_SWAP = o.swapThreshold ?? 0.07;    // without clearing the table, the picture must change this much to count as a new item
+                                            // (a nudge of the same item that gets past this is caught after identify: same item, no empty table between)
   const COOL = o.cooldownMs ?? 2500;       // no second capture this soon after one
   let lastAt = -1e9;
   let base = null, last = null, prev = null, stillSince = 0, armed = true;
@@ -239,6 +246,7 @@ export function mountScan(host, { api, onAdd, onUndo, onRecomp, knownComp, toast
         const r = state.watcher.feed(g, now);
         const m = host.querySelector('[data-m]');
         if (m) m.style.width = ({ moving: '35%', settling: '70%', holding: '100%', capture: '100%', empty: '0%' })[r] || '0%';
+        if (r === 'empty') state.sawEmpty = true;
         if (r === 'empty' && statusEl.textContent !== 'Ready. Place an item.') say('Ready. Place an item.');
         if (r === 'moving') say('Hold still…');
         if (r === 'capture' && state.auto) capture('auto');
@@ -271,7 +279,8 @@ export function mountScan(host, { api, onAdd, onUndo, onRecomp, knownComp, toast
     if (state.lastCapG && now - state.lastCapAt < 4000 && diff(g, state.lastCapG) < 0.18) { if (how === 'manual') say('Already captured this one.'); return; }
     state.lastCapG = g; state.lastCapAt = now;
     if (how === 'manual' && state.watcher.mark) state.watcher.mark(g, now);
-    process(frameToJpeg(video, 2000, 0.9), frameToJpeg(video, 260, 0.7), how, g);
+    const fresh = state.sawEmpty !== false; state.sawEmpty = false;
+    process(frameToJpeg(video, 2000, 0.9), frameToJpeg(video, 260, 0.7), how, g, fresh);
   }
   function fromFile(f) {
     return new Promise(res => {
@@ -282,7 +291,7 @@ export function mountScan(host, { api, onAdd, onUndo, onRecomp, knownComp, toast
     });
   }
 
-  async function process(full, thumb, how, seen) {
+  async function process(full, thumb, how, seen, fresh = true) {
     const it = { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), thumb, status: 'identifying', id_: null, comp: null, err: '', added: false, cost: '' };
     state.items.unshift(it); paint();
     savePhoto(it.id, thumb);
@@ -297,6 +306,11 @@ export function mountScan(host, { api, onAdd, onUndo, onRecomp, knownComp, toast
       const bc = await barcode;
       it.cert = bc || normCert(it.id_.cert_number); it.certSrc = bc ? 'barcode' : 'label';
       if (it.id_.description) it.id_.description = stripCert(it.id_.description);
+      // Auto-capture, the table never cleared, and it's the same item as the last auto capture: the item was nudged, not swapped.
+      if (how === 'auto' && !fresh && !it.cert && state.lastAuto && sameItem({ name: state.lastAuto.name, desc: state.lastAuto.description }, { name: it.id_.name, desc: it.id_.description })) {
+        it.status = 'same'; paint(); return;
+      }
+      if (how === 'auto') state.lastAuto = { name: it.id_.name, description: it.id_.description };
       if (it.cert) {
         const twin = state.items.find(o => o !== it && o.cert === it.cert && !o.gone && o.status !== 'dup');
         const where = twin ? (twin.added ? 'the sheet (scanned a moment ago)' : 'this scan list (scanned a moment ago)') : findCert && findCert(it.cert);
@@ -348,7 +362,7 @@ export function mountScan(host, { api, onAdd, onUndo, onRecomp, knownComp, toast
   function card(it) {
     const I = it.id_ || {};
     const field = (key, label, w) => h('input', { class: 'txt', style: `width:${w};font-size:12.5px;padding:5px 7px`, value: I[key] || '', 'aria-label': label, placeholder: label, oninput: e => { I[key] = e.target.value; } });
-    const statusTxt = { identifying: 'Identifying…', comping: 'Finding sold comps…', ready: it.added ? (it.merged ? 'Added (qty +1 on the matching row)' : 'Added') : 'Ready', none: it.err, error: it.err, dup: `Already scanned: cert ${it.cert}` }[it.status];
+    const statusTxt = { identifying: 'Identifying…', comping: 'Finding sold comps…', ready: it.added ? (it.merged ? 'Added (qty +1 on the matching row)' : 'Added') : 'Ready', none: it.err, error: it.err, dup: `Already scanned: cert ${it.cert}`, same: 'Same item moved, not added again' }[it.status];
     const conf = I.confidence !== undefined ? Math.round(I.confidence * 100) + '% sure' : '';
     const comp = it.comp;
     return h('div', { style: `display:flex;gap:10px;border:1px solid ${it.status === 'error' || it.status === 'none' ? '#F5A3A3' : it.status === 'dup' ? '#FCD34D' : '#D6E3F3'};border-radius:10px;padding:8px;background:${it.added ? '#F6FBFA' : '#fff'}` },
@@ -368,13 +382,16 @@ export function mountScan(host, { api, onAdd, onUndo, onRecomp, knownComp, toast
           h('b', {}, money(comp.estimate)), comp.low || comp.high ? h('span', { class: 'note' }, ` range ${money(comp.low)}–${money(comp.high)}`) : null,
           h('span', { class: 'note' }, ` · ${({ ebay_sold: 'eBay sold', sold: 'sold', auction: 'auction', price_guide: 'price guide', retail_ask: 'asking prices', melt: 'melt' })[comp.basis] || comp.basis || 'comps'} · ${comp.confidence || ''} confidence${it.compReused ? ' · same as your earlier scan' : ''}`),
           comp.note ? h('div', { class: 'note' }, comp.note) : null,
-          comp.link ? h('a', { href: comp.link, target: '_blank', rel: 'noopener', class: 'note', style: 'margin-right:8px' }, 'See the sales on eBay ↗') : null,
-          (comp.sources && comp.sources.length) ? h('div', { class: 'note', style: 'display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:2px' }, 'Sources:', comp.sources.slice(0, 5).map(s => h('a', { href: s.url, target: '_blank', rel: 'noopener', title: s.title || s.url }, (s.price ? money(s.price) + ' ' : '') + (s.venue || hostOf(s.url))))) : null) : null,
+          comp.link ? h('a', { href: comp.link, class: 'note', style: 'margin-right:8px', onclick: e => { e.preventDefault(); openEbay(comp.link); } }, 'See the sales on eBay ↗') : null,
+          (comp.sources && comp.sources.length) ? h('div', { class: 'note', style: 'display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:2px' }, 'Sources:', comp.sources.slice(0, 5).map(s => h('a', { href: s.url, title: s.title || s.url, onclick: e => { if (/ebay\./.test(s.url)) { e.preventDefault(); openEbay(s.url); } }, target: '_blank', rel: 'noopener' }, (s.price ? money(s.price) + ' ' : '') + (s.venue || hostOf(s.url))))) : null) : null,
         it.status === 'ready' && !it.added ? h('div', { class: 'row', style: 'gap:6px' },
           h('label', { class: 'lab' }, 'Cost $', h('input', { class: 'txt', style: 'width:70px;padding:4px 6px', inputmode: 'decimal', value: it.cost, oninput: e => { it.cost = e.target.value; } })),
           h('button', { class: 'btn small primary', onclick: () => add(it) }, 'Add to set'),
           !it.comp ? h('button', { class: 'btn small', onclick: () => getComps(it) }, 'Get comps') : null,
           h('button', { class: 'btn small', onclick: () => { it.gone = true; state.items = state.items.filter(x => x !== it); paint(); } }, 'Skip')) : null,
+        it.status === 'same' ? h('div', { class: 'row', style: 'gap:6px' },
+          h('button', { class: 'btn small', title: 'It really is a second one', onclick: () => { it.status = 'ready'; paint(); getComps(it).then(() => add(it)); } }, 'It\'s another one, add it'),
+          h('button', { class: 'btn small', onclick: () => { state.items = state.items.filter(x => x !== it); paint(); } }, 'Dismiss')) : null,
         (it.status === 'error' || it.status === 'none') ? h('div', { class: 'row', style: 'gap:6px' }, h('button', { class: 'btn small', onclick: () => { state.items = state.items.filter(x => x !== it); paint(); } }, 'Dismiss')) : null));
   }
   // Remove a wrong scan. Not added yet: it's dropped and never added. Already added: the add is undone

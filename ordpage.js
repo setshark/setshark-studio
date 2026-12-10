@@ -1,8 +1,8 @@
 // SetShark Studio: Orders page (what you bought as a buyer). Track On the way → Delivered,
 // check items in (by tap or by scanning them with the camera), then add them to inventory at true cost.
-import { STATUS, newOrder, newBuyItem, trueCosts, orderTotals } from './purchases.js?v=202612101156';
-import { addToInv } from './inventory.js?v=202612101156';
-import { getPhoto } from './scan.js?v=202612101156';
+import { STATUS, newOrder, newBuyItem, trueCosts, orderTotals } from './purchases.js?v=202612101207';
+import { addToInv } from './inventory.js?v=202612101207';
+import { getPhoto } from './scan.js?v=202612101207';
 
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const $2 = x => (x < 0 ? '−$' : '$') + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
