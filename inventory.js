@@ -100,7 +100,7 @@ export function stock(inv, sets) {
     const it = inv.items[id], st = out[id];
     st.onHand = Math.round(qtyU(it.qty) * st.per) - st.sold;
     st.free = st.onHand - st.inSets;
-    st.onHandU = st.onHand / st.per; st.freeU = st.free / st.per;
+    st.onHandU = st.onHand / st.per; st.freeU = st.free / st.per; st.noSets = !!it.noSets;
   }
   return out;
 }
@@ -112,7 +112,7 @@ export function invTotals(inv, st) {
     t.items++;
     const u = Math.max(0, s.onHandU);
     t.units += u; t.cost += u * n(it.cost); t.val += u * (n(it.val) || n(it.cost));
-    t.free += Math.max(0, s.freeU); t.inSets += s.inSets / s.per;
+    if (!it.noSets) t.free += Math.max(0, s.freeU); t.inSets += s.inSets / s.per;
     if (s.free < 0) t.short++;
   }
   return t;
@@ -176,13 +176,14 @@ export function traitsOf(it) {
 export const BANDS = [[0, 5, 'Under $5'], [5, 20, '$5–20'], [20, 50, '$20–50'], [50, 100, '$50–100'], [100, 250, '$100–250'], [250, 1000, '$250–1,000'], [1000, Infinity, '$1,000+']];
 export const valueOf = it => n(it.val) || n(it.cost);
 export const bandOf = it => { const v = valueOf(it); if (!v) return 'No value'; const b = BANDS.find(([lo, hi]) => v >= lo && v < hi); return b ? b[2] : 'No value'; };
-export const STOCK_STATES = ['Free to use', 'In sets', 'Short', 'Out of stock'];
+export const STOCK_STATES = ['Free to use', 'In sets', 'Short', 'Out of stock', 'Kept out of sets'];
 export function stockStates(st) {
   const out = [];
-  if (st.free > 0) out.push('Free to use');
+  if (st.free > 0 && !st.noSets) out.push('Free to use');
   if (st.inSets > 0) out.push('In sets');
   if (st.free < 0) out.push('Short');
   if (st.onHand <= 0) out.push('Out of stock');
+  if (st.noSets) out.push('Kept out of sets');
   return out;
 }
 // What each filter group can offer, with counts, from the current stock.
@@ -240,7 +241,7 @@ export const PROC_PCT = 0.029, PROC_FIX = 0.30, FEES = { coin: 0.04, std: 0.08 }
 function rng(seed) { let a = (seed >>> 0) || 1; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; }
 
 export function autoBuild(inv, sets, opts) {
-  const o = { spots: 100, price: 25, fee: 'coin', st: 85, margin: 15, hits: 10, chases: 3, floorMix: 3, cats: [], only: null, onlyFree: true, seed: 1, ...opts };
+  const o = { spots: 100, price: 25, fee: 'coin', st: 85, margin: 15, hits: 10, chases: 3, floorMix: 3, cats: [], only: null, onlyFree: true, seed: 1, basis: 'value', ...opts };
   const rand = rng(o.seed);
   const spots = i0(o.spots), price = n(o.price), hitsWanted = Math.min(i0(o.hits), spots), chasesWanted = Math.min(i0(o.chases), hitsWanted);
   const warn = [];
@@ -252,8 +253,8 @@ export function autoBuild(inv, sets, opts) {
   const budget = net / (1 + n(o.margin) / 100);
 
   const S = stock(inv, sets);
-  const pool = inv.order.map(id => inv.items[id]).filter(it => it && it.name && (!o.cats.length || o.cats.includes(it.cat || 'Other')) && (!o.only || o.only.has(it.id)))
-    .map(it => ({ it, cost: n(pieceCost(it)), val: n(pieceVal(it)) || n(pieceCost(it)), left: Math.max(0, o.onlyFree ? S[it.id].free : S[it.id].onHand) }))
+  const pool = inv.order.map(id => inv.items[id]).filter(it => it && it.name && !it.noSets && (!o.cats.length || o.cats.includes(it.cat || 'Other')) && (!o.only || o.only.has(it.id)))
+    .map(it => { const pc = n(pieceCost(it)), pv = n(pieceVal(it)) || pc; return { it, cost: o.basis === 'cost' ? pc : pv, val: pv, left: Math.max(0, o.onlyFree ? S[it.id].free : S[it.id].onHand) }; })
     .filter(x => x.left > 0 && (x.cost > 0 || x.val > 0));
   if (!pool.length) return { rows: [], warn: ['No stock to build from. Add items with a cost or value first' + (o.cats.length || o.only ? ', or loosen the filters.' : '.')] };
 

@@ -1,9 +1,9 @@
 // SetShark Studio: Inventory page (stock table + auto-build a set). Uses the shared db from app.js.
-import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf, perOf, qtyU, fmtUnits, guessPer, pieceName } from './inventory.js?v=202612101212';
-import { pricing } from './app.js?v=202612101212';
-import { getPhoto, openEbay } from './scan.js?v=202612101212';
-import { ebayQuery, soldUrl } from './ebay.js?v=202612101212';
-import { rollup } from './insights.js?v=202612101212';
+import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf, perOf, qtyU, fmtUnits, guessPer, pieceName } from './inventory.js?v=202612101222';
+import { pricing } from './app.js?v=202612101222';
+import { getPhoto, openEbay } from './scan.js?v=202612101222';
+import { ebayQuery, soldUrl } from './ebay.js?v=202612101222';
+import { rollup } from './insights.js?v=202612101222';
 
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
@@ -17,7 +17,8 @@ export function invPage(ctx) {
   const U = ctx.ui; // per-page UI state kept by app.js between renders
   U.sort = U.sort || 'name'; U.dir = U.dir || 1;
   U.f = U.f || { q: '', cat: [], band: [], trait: [], stock: [], loc: [] };
-  U.ab = U.ab || { spots: 100, price: 25, hits: 10, chases: 3, st: 85, margin: 15, fee: 'coin', floorMix: 3, cats: null, useFilters: false, onlyFree: true, seed: 1 };
+  U.ab = U.ab || { basis: 'value', spots: 100, price: 25, hits: 10, chases: 3, st: 85, margin: 15, fee: 'coin', floorMix: 3, cats: null, useFilters: false, onlyFree: true, seed: 1 };
+  if (!U.ab.basis) U.ab.basis = 'value';
 
   let S = stock(inv, db.sets);
   const cats = [...new Set([...CATEGORIES, ...inv.order.map(id => inv.items[id].cat).filter(Boolean)])];
@@ -47,8 +48,8 @@ export function invPage(ctx) {
     S = stock(inv, db.sets);
     const list = visible();
     tbody.replaceChildren(...list.map(row));
-    if (!inv.order.length) tbody.append(h('tr', {}, h('td', { colspan: 12, class: 'empty' }, 'No stock yet. Add items, scan them with the camera, or paste rows from a spreadsheet (Item, Description, Qty, Cost, Value).')));
-    else if (!list.length) tbody.append(h('tr', {}, h('td', { colspan: 12, class: 'empty' }, 'Nothing matches that search.')));
+    if (!inv.order.length) tbody.append(h('tr', {}, h('td', { colspan: 13, class: 'empty' }, 'No stock yet. Add items, scan them with the camera, or paste rows from a spreadsheet (Item, Description, Qty, Cost, Value).')));
+    else if (!list.length) tbody.append(h('tr', {}, h('td', { colspan: 13, class: 'empty' }, 'Nothing matches that search.')));
   }
   const compTip = it => {
     const c = it.comp; if (!c) return null;
@@ -78,7 +79,7 @@ export function invPage(ctx) {
     const free = h('td', { class: 'r ' + (st.free < 0 ? 'neg' : ''), title: st.free < 0 ? 'More of this is promised to sets than you have on hand.' : null }, String(st.free) + (st.per > 1 ? ' pcs' : ''));
     const img = h('img', { alt: '', class: 'thumb' });
     if (it.photo) getPhoto(it.photo).then(src => { if (src) img.src = src; else img.remove(); }).catch(() => img.remove()); else img.remove();
-    return h('tr', { 'data-inv': it.id, class: U.openId === it.id ? 'open' : null },
+    return h('tr', { 'data-inv': it.id, class: [U.openId === it.id ? 'open' : '', it.noSets ? 'nosets' : ''].join(' ').trim() || null },
       h('td', { class: 'ph' }, h('button', { class: 'openbtn', title: 'Open details', 'aria-label': 'Open details for ' + (it.name || 'item'), onclick: () => openDetail(it.id) }, it.photo ? img : '›')),
       h('td', { title: (it.certs || []).length ? 'Cert' + (it.certs.length > 1 ? 's ' : ' ') + it.certs.join(', ') : null }, inp('name', { placeholder: 'Item' }), (it.certs || []).length ? h('div', { class: 'certline' }, (it.certs.length > 2 ? it.certs.slice(0, 2).join(', ') + ` +${it.certs.length - 2}` : it.certs.join(', '))) : null),
       h('td', {}, inp('desc', { placeholder: 'Description / condition' })),
@@ -94,6 +95,7 @@ export function invPage(ctx) {
         ctx.api ? h('button', { class: 'recomp', title: 'Re-check comps (recent sold prices)', 'aria-label': 'Re-check comps for ' + (it.name || 'item'), onclick: e => recheck(it, e.currentTarget) }, '↻') : null)),
       h('td', { title: (() => { const t = traitsOf({ ...it, tags: '' }); return t.length ? 'Detected: ' + t.join(', ') : null; })() }, inp('tags', { placeholder: 'tags, comma' })),
       h('td', {}, inp('loc', { placeholder: 'Bin / box' })),
+      h('td', { class: 'c' }, h('input', { type: 'checkbox', checked: it.noSets ? null : true, 'aria-label': 'Use ' + (it.name || 'item') + ' in sets', title: it.noSets ? 'Kept out of sets' : 'Can be used in sets', onchange: e => { set('noSets', !e.target.checked); paintRows(); paintTiles(); if (U.openId === it.id) paintDetail(); } })),
       h('td', {}, h('button', { class: 'del', title: 'Delete item', onclick: () => {
         if (st.inSets && !confirm(`${it.name} is in ${st.sets.join(', ')}. Delete it anyway? Those rows stay in the sets but stop counting against stock.`)) return;
         if (!st.inSets && !confirm(`Delete ${it.name || 'this item'}?`)) return;
@@ -107,7 +109,7 @@ export function invPage(ctx) {
   const table = h('table', { class: 'grid invgrid' },
     h('thead', {}, h('tr', { class: 'names' },
       h('th', { style: 'width:44px' }), th('Item', 'name'), th('Description / condition'), th('Category', 'cat', 'w90'),
-      th('On hand', 'onHand', 'w70 r'), h('th', { class: 'w64 r' }, 'In sets'), th('Free', 'free', 'w64 r'), th('Cost each', 'cost', 'w80 r'), th('Value each', 'val', 'w80 r'), h('th', { class: 'w110' }, 'Tags'), h('th', { class: 'w90' }, 'Location'), h('th', { style: 'width:34px' }))),
+      th('On hand', 'onHand', 'w70 r'), h('th', { class: 'w64 r' }, 'In sets'), th('Free', 'free', 'w64 r'), th('Cost each', 'cost', 'w80 r'), th('Value each', 'val', 'w80 r'), h('th', { class: 'w110' }, 'Tags'), h('th', { class: 'w90' }, 'Location'), h('th', { class: 'w50 c', title: 'Untick to keep an item out of sets (Auto-build and Add from inventory skip it)' }, 'Sets'), h('th', { style: 'width:34px' }))),
     tbody);
   table.addEventListener('paste', e => {
     const text = e.clipboardData && e.clipboardData.getData('text/plain');
@@ -165,6 +167,7 @@ export function invPage(ctx) {
         fld('cost', 'Cost each $', { mode: 'decimal' }), fld('val', 'Value each $', { mode: 'decimal' }),
         fld('loc', 'Location', { ph: 'Bin / box' }), fld('tags', 'Tags', { ph: 'comma separated' }),
         fld('notes', 'Notes', { full: 1, area: 1 })),
+      h('label', { class: 'lab' }, h('input', { type: 'checkbox', checked: it.noSets ? null : true, onchange: e => { set('noSets', !e.target.checked); paintDetail(); } }), 'Use in sets', h('span', { class: 'note' }, ' (untick to keep it out of Auto-build and Add from inventory)')),
       h('div', { class: 'dpieces' },
         h('b', {}, 'Sold as single pieces?'),
         h('div', { class: 'note' }, 'For rolls, tubes and lots: inventory counts the ' + (it.unit || 'unit') + 's, sets use single pieces at cost and value ÷ pieces.'),
@@ -335,6 +338,10 @@ export function invPage(ctx) {
       numIn('floorMix', 'Floor items to mix', '60px')),
     oddsHint(),
     h('div', { class: 'feeopts', style: 'margin:8px 0' }, feeBtn('coin', 'Coins & Money 4%'), feeBtn('std', 'Standard 8%')),
+    h('div', { class: 'kv', style: 'align-items:center;margin-bottom:6px' }, h('span', {}, 'Budget from'),
+      h('div', { class: 'feeopts', style: 'margin:0' },
+        h('button', { class: (U.ab.basis || 'value') === 'value' ? 'on' : '', title: 'Build to your profit goal using what the items are worth', onclick: () => { U.ab.basis = 'value'; ctx.render(); } }, 'Item value'),
+        h('button', { class: U.ab.basis === 'cost' ? 'on' : '', onclick: () => { U.ab.basis = 'cost'; ctx.render(); } }, 'What I paid'))),
     stockCats.length > 1 ? h('label', { class: 'lab abf', style: 'margin:4px 0' }, 'Build from',
       h('select', { class: 'txt', onchange: e => { A.cat = e.target.value; A.catPicked = true; } }, h('option', { value: '' }, 'All categories'),
         ...stockCats.map(c => h('option', { value: c, selected: A.cat === c ? true : null }, c)))) : null,

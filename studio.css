@@ -219,3 +219,6 @@ tr.open td{background:#ECFDF8}
 .dsrc a{display:block;padding:6px 8px;border:1px solid #E2E8F0;border-radius:8px;color:#0F1B33;text-decoration:none;font-size:13px}
 .dsrc a:hover{border-color:#14B8A6}
 .dpieces{border-top:1px solid #E2E8F0;padding-top:10px;display:flex;flex-direction:column;gap:6px}
+tr.nosets td input:not([type=checkbox]){color:#94A3B8}
+th.c,td.c{text-align:center}
+.w50{width:50px}

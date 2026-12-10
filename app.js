@@ -1,13 +1,13 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612101212';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal } from './inventory.js?v=202612101212';
-import { ebayComp } from './ebay.js?v=202612101212';
-import { invPage } from './invpage.js?v=202612101212';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101212';
-import { emptyBuys, importWins } from './purchases.js?v=202612101212';
-import { insightsPage } from './insights.js?v=202612101212';
+import { mountScan } from './scan.js?v=202612101222';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal } from './inventory.js?v=202612101222';
+import { ebayComp } from './ebay.js?v=202612101222';
+import { invPage } from './invpage.js?v=202612101222';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101222';
+import { emptyBuys, importWins } from './purchases.js?v=202612101222';
+import { insightsPage } from './insights.js?v=202612101222';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -95,13 +95,16 @@ export function expand(set) {
 }
 
 export function totals(set) {
-  const t = { spots: 0, hits: 0, chases: 0, cost: 0, val: 0, hitCost: 0, floors: 0, floorCost: 0, sold: 0, soldCost: 0, soldVal: 0, left: 0, leftCost: 0, leftVal: 0 };
+  const t = { spots: 0, hits: 0, chases: 0, cost: 0, val: 0, hitCost: 0, floors: 0, floorCost: 0, sold: 0, soldCost: 0, soldVal: 0, left: 0, leftCost: 0, leftVal: 0, basis: 0 };
+  // What the set is priced from: the items' Value (default) or what you paid. A row without a value uses its cost.
+  const byValue = (set.basis || 'value') === 'value';
   set.rows.forEach(r => {
     if (!filled(r)) return;
     const q = int(r.qty), c = num(r.cost), v = num(r.val), s = Math.min(int(r.sold), q);
-    t.spots += q; t.cost += q * c; t.val += q * v;
-    if (r.type === 'Floor') { t.floors += q; t.floorCost += q * c; }
-    else { t.hits += q; t.hitCost += q * c; if (r.type === 'Chase') t.chases += q; }
+    const b = byValue ? (r.val !== '' && r.val !== null && r.val !== undefined && v > 0 ? v : c) : c;
+    t.spots += q; t.cost += q * c; t.val += q * v; t.basis += q * b;
+    if (r.type === 'Floor') { t.floors += q; t.floorCost += q * b; }
+    else { t.hits += q; t.hitCost += q * b; if (r.type === 'Chase') t.chases += q; }
     t.sold += s; t.soldCost += s * c; t.soldVal += s * v;
   });
   t.left = t.spots - t.sold; t.leftCost = t.cost - t.soldCost; t.leftVal = t.val - t.soldVal;
@@ -128,7 +131,7 @@ export function pricing(set) {
     const gross = sold * p;
     const fees = gross * (1 - keep) + sold * PROC_FIX;
     const net = gross - fees;
-    at = { gross, fees, net, profit: net - recover, margin: recover ? (net - recover) / recover : 0, unsold: t.spots - sold, unsoldCost: t.cost - recover };
+    at = { gross, fees, net, profit: net - recover, margin: recover ? (net - recover) / recover : 0, unsold: t.spots - sold, unsoldCost: t.basis - recover };
   }
   return { t, keep, sold, recover, be, target, at, ok };
 }
@@ -460,7 +463,7 @@ export function start(root, opts = {}) {
     const t = new Date();
     const s = newSet(`Auto-built $${A.price} · ${t.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`);
     s.rows = [...res.rows.map(r => ({ ...blankRow(), name: r.name, desc: r.desc, qty: r.qty, cost: r.cost, val: r.val, type: r.type, invId: r.invId })), blankRow()];
-    s.coinRules = A.fee === 'coin';
+    s.coinRules = A.fee === 'coin'; s.basis = A.basis || 'value';
     s.fee = A.fee; s.st = num(A.st) || 85; s.margin = num(A.margin); s.spotPrice = num(A.price);
     db.sets[s.id] = s; db.order.unshift(s.id); db.current = s.id; view = 'compact';
     persist(true); goPage('sets'); toast('Set made from inventory. Check it, then copy it for Whatnot.');
@@ -474,7 +477,9 @@ export function start(root, opts = {}) {
     const list = h('div', { class: 'picklist' });
     const paint = () => {
       const q = invPickQ.toLowerCase();
-      const items = db.inv.order.map(id => db.inv.items[id]).filter(it => it.name && (!q || (it.name + ' ' + it.desc + ' ' + (it.tags || '') + ' ' + it.cat).toLowerCase().includes(q)));
+      const all = db.inv.order.map(id => db.inv.items[id]).filter(it => it.name && (!q || (it.name + ' ' + it.desc + ' ' + (it.tags || '') + ' ' + it.cat).toLowerCase().includes(q)));
+      const items = all.filter(it => !it.noSets);   // items ticked off "Use in sets" stay out of the picker
+      const hidden = all.length - items.length;
       list.replaceChildren(...(items.length ? items.slice(0, 60).map(it => {
         const qty = h('input', { class: 'txt', value: Math.max(1, Math.min(1, S[it.id].free)), inputmode: 'numeric', style: 'width:56px', 'aria-label': 'Quantity' });
         return h('div', { class: 'pickrow' },
@@ -495,7 +500,7 @@ export function start(root, opts = {}) {
             }
             persist(); render(); toast(`Added ${q2} × ${it.name}.`);
           } }, 'Add'));
-      }) : [h('div', { class: 'note' }, db.inv.order.length ? 'No matching stock.' : 'No inventory yet. Add stock on the Inventory page.')]));
+      }) : [h('div', { class: 'note' }, db.inv.order.length ? 'No matching stock.' : 'No inventory yet. Add stock on the Inventory page.')]), ...(hidden ? [h('div', { class: 'note' }, `${hidden} item${hidden > 1 ? 's' : ''} kept out of sets not shown (tick "Sets" on the Inventory page to use them).`)] : []));
     };
     paint();
     return h('div', { class: 'card' },
@@ -675,6 +680,10 @@ export function start(root, opts = {}) {
         h('h3', {}, 'Pricing'),
         h('div', { class: 'feeopts' }, feeBtn('coin', 'Coins & Money 4%'), feeBtn('std', 'Standard 8%')),
         h('div', { class: 'note', style: 'margin:6px 0 8px' }, 'Plus 2.9% + 30¢ processing per order (shipping and tax not included).'),
+        h('div', { class: 'kv', style: 'align-items:center' }, h('span', {}, 'Price the set from'),
+          h('div', { class: 'feeopts', style: 'margin:0' },
+            h('button', { class: (s.basis || 'value') === 'value' ? 'on' : '', title: 'What the items are worth (Value). Rows without a value use their cost.', onclick: () => { s.basis = 'value'; persist(); render(); } }, 'Item value'),
+            h('button', { class: s.basis === 'cost' ? 'on' : '', onclick: () => { s.basis = 'cost'; persist(); render(); } }, 'What I paid'))),
         h('label', { style: 'display:block' },
           h('div', { class: 'kv' }, h('span', {}, 'Sells through to'), h('b', { 'data-stv': true }, s.st + '%')),
           h('input', { type: 'range', min: 50, max: 100, step: 1, value: s.st, 'aria-label': 'Sell-through', oninput: e => { s.st = +e.target.value; root.querySelector('[data-stv]').textContent = s.st + '%'; persist(); recalc(); } })),
@@ -752,7 +761,7 @@ export function start(root, opts = {}) {
         const kv = (k, v, cls) => h('div', { class: 'kv' }, h('span', {}, k), h('b', { class: cls || null }, v));
         at.append(h('div', { class: 'note', style: 'font-weight:600;color:#0F1B33;margin-bottom:2px' }, `At ${money(num(s.spotPrice))} a spot`),
           kv('Gross', money0(a.gross)), kv('Whatnot fees', money0(a.fees)), kv('Net', money0(a.net)),
-          kv('Cost of what sells', money0(pr.recover)), kv('Profit', money0(a.profit) + (pr.recover ? ` (${Math.round(a.margin * 100)}%)` : ''), a.profit >= 0 ? 'pos' : 'neg'),
+          kv((s.basis || 'value') === 'value' ? 'Value of what sells' : 'Cost of what sells', money0(pr.recover)), kv('Profit', money0(a.profit) + (pr.recover ? ` (${Math.round(a.margin * 100)}%)` : ''), a.profit >= 0 ? 'pos' : 'neg'),
           a.unsold ? kv('Back to stock', `${a.unsold} floors, ${money0(a.unsoldCost)}`) : null);
       }
     }
