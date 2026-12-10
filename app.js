@@ -1,14 +1,14 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612101353';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X } from './inventory.js?v=202612101353';
-import { ebayComp } from './ebay.js?v=202612101353';
-import { resizableColumns } from './cols.js?v=202612101353';
-import { invPage } from './invpage.js?v=202612101353';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101353';
-import { emptyBuys, importWins } from './purchases.js?v=202612101353';
-import { insightsPage } from './insights.js?v=202612101353';
+import { mountScan } from './scan.js?v=202612101355';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X } from './inventory.js?v=202612101355';
+import { ebayComp } from './ebay.js?v=202612101355';
+import { resizableColumns } from './cols.js?v=202612101355';
+import { invPage } from './invpage.js?v=202612101355';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101355';
+import { emptyBuys, importWins } from './purchases.js?v=202612101355';
+import { insightsPage } from './insights.js?v=202612101355';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -503,7 +503,7 @@ export function start(root, opts = {}) {
             if (hit) hit.qty = int(hit.qty) + q2;
             else {
               const pv = pieceVal(it);
-              const row = { ...blankRow(), name: perOf(it) > 1 ? pieceName(it) : it.name, desc: it.desc, qty: q2, cost: pieceCost(it), val: pv, type: num(pv) >= num(s.spotPrice || 25) * HIT_X ? 'Hit' : 'Floor', invId: it.id };
+              const row = { ...blankRow(), name: perOf(it) > 1 ? pieceName(it) : it.name, desc: it.desc, qty: q2, cost: pieceCost(it), val: pv, type: num(pv) >= (hitPrice(s) || 25) * HIT_X ? 'Hit' : 'Floor', invId: it.id };
               let at = s.rows.length; while (at > 0 && !filled(s.rows[at - 1])) at--;
               s.rows.splice(at, 0, row);
               if (filled(s.rows[s.rows.length - 1])) s.rows.push(blankRow());
@@ -597,9 +597,17 @@ export function start(root, opts = {}) {
     label, s.sortBy === key ? (s.sortDir < 0 ? ' ▼' : ' ▲') : '');
 
   // Re-tag every row from its value (Value each, or Cost each when there's no value) against the spot price.
+  // The spot price hits are measured against: yours if you typed one, else the price Studio suggests for your
+  // profit target, rounded down to the dollar ($12.80 → $12), so a $12 item still counts as a hit.
+  function hitPrice(s) {
+    const own = num(s.spotPrice);
+    const p = own || (pricing(s).ok ? pricing(s).target : 0);
+    return p ? Math.max(1, Math.floor(p)) : 0;
+  }
+  // Re-tag every row from its value (Value each, or Cost each when there's no value).
   function retag(s) {
-    const p = num(s.spotPrice);
-    if (!p) { toast('Enter your spot price first (Pricing panel), then re-tag.'); return; }
+    const p = hitPrice(s);
+    if (!p) { toast('Add values and quantities (or type your spot price), then re-tag.'); return; }
     const before = s.rows.map(r => r.type);
     const n = { Chase: 0, Hit: 0, Floor: 0 }; let changed = 0;
     s.rows.forEach(r => {
@@ -610,7 +618,7 @@ export function start(root, opts = {}) {
       r.type = t; n[t]++;
     });
     persist(); render();
-    toast(`Re-tagged at ${money(p)} a spot: ${n.Chase} chase${n.Chase === 1 ? '' : 's'}, ${n.Hit} hit${n.Hit === 1 ? '' : 's'}, ${n.Floor} floor${n.Floor === 1 ? '' : 's'} (${changed} changed).`, changed ? { label: 'Undo', run: () => { s.rows.forEach((r, i) => { r.type = before[i]; }); persist(); render(); } } : null);
+    toast(`Re-tagged: hits from $${p}, chases from $${p * CHASE_X}${num(s.spotPrice) ? '' : ' (your target price, rounded down)'}. ${n.Chase} chase${n.Chase === 1 ? '' : 's'}, ${n.Hit} hit${n.Hit === 1 ? '' : 's'}, ${n.Floor} floor${n.Floor === 1 ? '' : 's'} (${changed} changed).`, changed ? { label: 'Undo', run: () => { s.rows.forEach((r, i) => { r.type = before[i]; }); persist(); render(); } } : null);
   }
 
   /* ---- Rules check: click a row's warning to jump to it; quick fixes add the missing words to its description ---- */
@@ -664,7 +672,7 @@ export function start(root, opts = {}) {
       h('div', { class: 'sheet' }, table),
       h('div', { class: 'row', style: 'margin-top:8px' },
         h('button', { class: 'btn small', onclick: () => { s.rows.push(blankRow()); persist(); render(); focusCell(s.rows.length - 1, 0); } }, '+ Add row'),
-        h('button', { class: 'btn small', title: `Sets each row's Type from its value: Chase at ${CHASE_X}× the spot price or more, Hit at ${HIT_X}× or more, Floor below`, onclick: () => retag(s) }, '↻ Re-tag hits & chases'),
+        h('button', { class: 'btn small', title: `Sets each row's Type from its value: Hit at the spot price (rounded down to the dollar) or more, Chase at ${CHASE_X}× that, Floor below`, onclick: () => retag(s) }, '↻ Re-tag hits & chases'),
         h('span', { class: 'legend' },
           h('span', {}, h('span', { class: 'sw' }), 'A–C go to Whatnot'),
           h('span', {}, h('b', {}, '#'), ' numbers the row on export (one row of 10 → #1–#10)'),

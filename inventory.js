@@ -255,7 +255,7 @@ function rng(seed) { let a = (seed >>> 0) || 1; return () => { a = (a * 1664525 
 export function autoBuild(inv, sets, opts) {
   const o = { spots: 100, price: 25, fee: 'coin', st: 85, margin: 15, hits: 10, chases: 3, floorMix: 3, cats: [], only: null, onlyFree: true, seed: 1, basis: 'value', ...opts };
   const rand = rng(o.seed);
-  const spots = i0(o.spots), price = n(o.price), hitsWanted = Math.min(i0(o.hits), spots), chasesWanted = Math.min(i0(o.chases), hitsWanted);
+  const spots = i0(o.spots), price = n(o.price), tierP = Math.max(1, Math.floor(n(o.price))), hitsWanted = Math.min(i0(o.hits), spots), chasesWanted = Math.min(i0(o.chases), hitsWanted);
   const warn = [];
   if (!spots || !price) return { rows: [], warn: ['Enter spots and a spot price.'] };
   const keep = 1 - (FEES[o.fee] ?? 0.04) - PROC_PCT;
@@ -272,7 +272,7 @@ export function autoBuild(inv, sets, opts) {
 
   // Floors first: cheapest items worth less than the spot price.
   const floorsWanted = spots - hitsWanted;
-  const floorPool = pool.filter(x => x.val < price).sort((a, b) => a.cost - b.cost || b.left - a.left);
+  const floorPool = pool.filter(x => x.val < tierP).sort((a, b) => a.cost - b.cost || b.left - a.left);
   const take = new Map(); // id -> {qty, type}
   const put = (x, type, q) => { const k = x.it.id + ':' + type; const t = take.get(k) || { x, type, qty: 0 }; t.qty += q; take.set(k, t); x.left -= q; };
   // Spread floors over the cheapest few items (floorMix), then top up from the next cheapest.
@@ -306,21 +306,21 @@ export function autoBuild(inv, sets, opts) {
     return ok[Math.min(ok.length - 1, Math.floor(rand() * Math.min(3, ok.length)))];
   };
   let remaining = Math.max(0, hitBudget), left = hitsWanted;
-  const minCost = () => { const c = units().filter(x => x.val >= price).map(x => x.cost); return c.length ? Math.min(...c) : 0; };
+  const minCost = () => { const c = units().filter(x => x.val >= tierP).map(x => x.cost); return c.length ? Math.min(...c) : 0; };
   let chasesGot = 0, hitsGot = 0;
   const chaseShare = Math.max(0, hitBudget) * 0.6;
   for (let k = 0; k < chasesWanted; k++) {
     const maxCost = remaining - (left - 1) * minCost();
-    const cands = units().filter(x => x.val >= price * CHASE_X);
-    const x = pick(cands.length ? cands : units().filter(x => x.val >= price * HIT_X), chaseShare / chasesWanted, maxCost);
+    const cands = units().filter(x => x.val >= tierP * CHASE_X);
+    const x = pick(cands.length ? cands : units().filter(x => x.val >= tierP * HIT_X), chaseShare / chasesWanted, maxCost);
     if (!x) break;
     put(x, 'Chase', 1); remaining -= x.cost; left--; chasesGot++;
   }
   if (chasesGot < chasesWanted) warn.push(`Only ${chasesGot} of ${chasesWanted} chases fit the budget or stock.`);
   for (let k = left; k > 0; k--) {
     const maxCost = remaining - (k - 1) * minCost();
-    let cands = units().filter(x => x.val >= price * HIT_X);
-    if (!cands.length) cands = units().filter(x => x.val >= price);
+    let cands = units().filter(x => x.val >= tierP * HIT_X);
+    if (!cands.length) cands = units().filter(x => x.val >= tierP);
     // Keep chase items as chases only (one row per item reads cleaner on Whatnot), unless nothing else fits.
     const notChase = cands.filter(x => !take.has(x.it.id + ':Chase'));
     if (notChase.some(x => x.cost <= maxCost + 1e-9)) cands = notChase;
@@ -357,7 +357,7 @@ export function autoBuild(inv, sets, opts) {
 export function swapOptions(inv, sets, row, { price = 0, exclude = new Set(), onlyFree = true, limit = 6 } = {}) {
   const S = stock(inv, sets);
   const want = n(row.val) || n(row.cost), qty = Math.max(1, i0(row.qty));
-  const tierOk = pv => !price ? true : row.type === 'Floor' ? pv < price : row.type === 'Chase' ? pv >= price * 2 : pv >= price;
+  const fp = Math.floor(price); const tierOk = pv => !fp ? true : row.type === 'Floor' ? pv < fp : row.type === 'Chase' ? pv >= fp * 2 : pv >= fp;
   return inv.order.map(id => inv.items[id])
     .filter(it => it && it.name && !it.noSets && it.id !== row.invId && !exclude.has(it.id))
     .map(it => { const pc = n(pieceCost(it)), pv = n(pieceVal(it)) || pc; return { it, pc, pv, left: onlyFree ? S[it.id].free : S[it.id].onHand }; })
