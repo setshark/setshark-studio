@@ -57,9 +57,12 @@ export function grayFrom(ctx) {
   return g;
 }
 // Share of pixels that changed by more than 22 levels (0..1). Robust to small lighting flicker.
+// Overall brightness shifts (camera auto-exposure) are taken out first, so only real change counts.
 export function diff(a, b) {
   if (!a || !b) return 1;
-  let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 22) n++;
+  let ma = 0, mb = 0; for (let i = 0; i < a.length; i++) { ma += a[i]; mb += b[i]; }
+  const off = (ma - mb) / a.length;
+  let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i] - off) > 22) n++;
   return n / a.length;
 }
 // State machine, exported for tests. Feed one tiny frame at a time; returns 'capture' when it's time.
@@ -246,7 +249,7 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
   }
   function capture(how) {
     if (!video.videoWidth) { if (how === 'manual') say('Start the camera first, or upload photos.'); return; }
-    process(frameToJpeg(video, 2000, 0.9), frameToJpeg(video, 260, 0.7));
+    process(frameToJpeg(video, 2000, 0.9), frameToJpeg(video, 260, 0.7), how, tiny());
   }
   function fromFile(f) {
     return new Promise(res => {
@@ -257,14 +260,17 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
     });
   }
 
-  async function process(full, thumb) {
+  async function process(full, thumb, how, seen) {
     const it = { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), thumb, status: 'identifying', id_: null, comp: null, err: '', added: false, cost: '' };
     state.items.unshift(it); paint();
     savePhoto(it.id, thumb);
     const barcode = readBarcode(full);
     try {
       it.id_ = await api.identify(full);
-      if (!it.id_ || it.id_.found === false) { it.status = 'none'; it.err = (it.id_ && it.id_.notes) || 'No item found in that photo.'; paint(); return; }
+      if (!it.id_ || it.id_.found === false) {
+        // An auto-capture of an empty table: learn this view as the empty table so it isn't captured again.
+        if (how === 'auto') { if (seen) state.watcher.setBase(seen); state.items = state.items.filter(o => o !== it); paint(); say('Saved this as the empty table. Place an item.'); return; }
+        it.status = 'none'; it.err = (it.id_ && it.id_.notes) || 'No item found in that photo.'; paint(); return; }
       // Cert number: barcode first, then the printed number. Kept apart from the description so identical slabs share a row.
       const bc = await barcode;
       it.cert = bc || normCert(it.id_.cert_number); it.certSrc = bc ? 'barcode' : 'label';
