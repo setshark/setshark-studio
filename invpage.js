@@ -1,8 +1,8 @@
 // SetShark Studio: Inventory page (stock table + auto-build a set). Uses the shared db from app.js.
-import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf } from './inventory.js?v=202612101103';
-import { pricing } from './app.js?v=202612101103';
-import { getPhoto } from './scan.js?v=202612101103';
-import { rollup } from './insights.js?v=202612101103';
+import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf } from './inventory.js?v=202612101108';
+import { pricing } from './app.js?v=202612101108';
+import { getPhoto } from './scan.js?v=202612101108';
+import { rollup } from './insights.js?v=202612101108';
 
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
@@ -197,11 +197,14 @@ export function invPage(ctx) {
     out);
 
   paintTiles(); paintRows(); paintBuilt(); paintFilterNote();
+  // While scanning, the side column shows the Scanned list instead of Auto-build, so new items stay in view.
+  const side = h('div', { class: 'side' + (ctx.scanning() ? ' scanside' : '') });
+  if (ctx.scanning()) { ctx.dockScan(side); } else { if (ctx.dockScan) ctx.dockScan(null); side.append(ab); }
   return h('div', { class: 'wrap' },
     h('div', { class: 'main' }, toolbar, tiles, filters(), filterNote, ctx.scanArea(), h('div', { class: 'sheet' }, table),
       h('datalist', { id: 'invcats' }, ...cats.map(c => h('option', { value: c }))),
       h('div', { class: 'note' }, 'On hand goes down by itself as Sold is filled in on sets (typed or from the live tool). Free = on hand minus what unfinished sets still hold. Paste rows from a spreadsheet straight into the table.')),
-    h('div', { class: 'side' }, ab));
+    side);
 }
 
 export { guessCat };

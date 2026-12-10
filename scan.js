@@ -176,7 +176,11 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
   } }, 'Or upload photos');
 
   applyZoom();
-  host.replaceChildren(h('div', { class: 'card scangrid' },
+  // The Scanned list. A page can dock it in its side column so it stays in view while scanning.
+  const trayCol = h('div', { class: 'scantray', style: 'display:flex;flex-direction:column;gap:8px;min-width:0' },
+    h('div', { class: 'row' }, h('h3', { style: 'margin:0;flex:1' }, 'Scanned'), h('button', { class: 'btn small', onclick: () => { state.items = state.items.filter(i => !i.added && !i.gone); paint(); } }, 'Clear added')),
+    tray);
+  const scanCard = h('div', { class: 'card scangrid' },
     h('div', { style: 'display:flex;flex-direction:column;gap:8px' },
       h('h3', { style: 'margin:0' }, 'Scan items'),
       vwrap, h('div', { class: 'row' }, frameSel, zoomIn, resEl), meter, statusEl,
@@ -184,9 +188,8 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
       h('div', { class: 'row' }, capBtn, sameBtn, baseBtn, upload),
       h('div', { class: 'row' }, autoChk, addChk, compSel),
       h('div', { class: 'note' }, 'Place one item at a time on a plain background, label facing up. It captures once the item is still, then you swap in the next. Slab labels read best filling a third of the frame.')),
-    h('div', { style: 'display:flex;flex-direction:column;gap:8px;min-width:0' },
-      h('div', { class: 'row' }, h('h3', { style: 'margin:0;flex:1' }, 'Scanned'), h('button', { class: 'btn small', onclick: () => { state.items = state.items.filter(i => !i.added && !i.gone); paint(); } }, 'Clear added')),
-      tray)));
+    trayCol);
+  host.replaceChildren(scanCard);
   requestAnimationFrame(layout);
 
   function say(m) { statusEl.textContent = m; }
@@ -357,5 +360,12 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
     e.preventDefault(); capture('manual');
   };
   document.addEventListener('keydown', onKey);
-  return { destroy() { stopCam(true); document.removeEventListener('keydown', onKey); }, process };
+  // dock(el): move the Scanned list into el (or back into the scanner card with null).
+  function dock(el) {
+    const target = el || scanCard;
+    scanCard.classList.toggle('docked', !!el);
+    if (trayCol.parentNode !== target) target.append(trayCol);
+    requestAnimationFrame(layout);
+  }
+  return { destroy() { stopCam(true); document.removeEventListener('keydown', onKey); window.removeEventListener('resize', layout); }, process, dock };
 }

@@ -1,12 +1,12 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612101103';
-import { emptyInv, addToInv, bakeSold, stock } from './inventory.js?v=202612101103';
-import { invPage } from './invpage.js?v=202612101103';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101103';
-import { emptyBuys, importWins } from './purchases.js?v=202612101103';
-import { insightsPage } from './insights.js?v=202612101103';
+import { mountScan } from './scan.js?v=202612101108';
+import { emptyInv, addToInv, bakeSold, stock } from './inventory.js?v=202612101108';
+import { invPage } from './invpage.js?v=202612101108';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101108';
+import { emptyBuys, importWins } from './purchases.js?v=202612101108';
+import { insightsPage } from './insights.js?v=202612101108';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -380,6 +380,7 @@ export function start(root, opts = {}) {
   /* ---- render ---- */
   function render() {
     const s = cur();
+    if (page !== 'inv' && scanUI && scanUI.dock) scanUI.dock(null);   // the Scanned list only docks on Inventory
     if (page === 'inv') { root.replaceChildren(topBar(s), invPage(invCtx)); return; }
     if (page === 'ord') { root.replaceChildren(topBar(s), ordPage({ ...invCtx, ui: ordUI })); return; }
     if (page === 'ins') { root.replaceChildren(topBar(s), insightsPage({ ...invCtx, ui: insUI })); return; }
@@ -429,7 +430,7 @@ export function start(root, opts = {}) {
   }
   const invCtx = {
     db, h, toast, ui: invUI, persist: now => persist(now), render: () => render(), pickFile: (a, cb) => pickFile(a, cb), download: (a, b, c) => download(a, b, c),
-    parseTable, rowsFromTable, scanButton: () => scanButton(), scanArea: () => scanOpen ? scanHost : null, createSet: createSetFromBuild
+    parseTable, rowsFromTable, scanButton: () => scanButton(), scanArea: () => scanOpen ? scanHost : null, dockScan: el => { if (scanUI && scanUI.dock) scanUI.dock(el); }, scanning: () => !!(scanOpen && scanUI), createSet: createSetFromBuild
   };
   function invPicker(s) {
     const S = stock(db.inv, db.sets);

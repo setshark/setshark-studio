@@ -180,3 +180,7 @@ table.insgrid{min-width:760px}
 .insgrid th.r,.insgrid td.r{text-align:right}
 .insgrid th.sortable{cursor:pointer}.insgrid th.on{color:var(--tealTxt)}
 .certline{font-size:10.5px;color:var(--sub);padding:0 8px 3px;line-height:1.1;font-variant-numeric:tabular-nums}
+
+.scangrid.docked{grid-template-columns:minmax(0,1fr)}
+.scanside{max-height:calc(100vh - 76px);overflow:auto}
+.scanside .scantray input.txt{width:100%!important}
