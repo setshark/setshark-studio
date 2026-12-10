@@ -23,6 +23,9 @@ export const hasCert = (list, c) => { const k = certKey(c); return !!k && (list 
    item.per = pieces in one unit (blank/1 = the item is the piece). item.unit = what one unit is called ("roll").
    item.piece = what one piece is called in sets ("Wheat cent"). Inventory counts units (rolls, may become 2.6 after
    pieces sell); sets, the picker and auto-build count pieces, at cost and value ÷ per. */
+// A hit is anything worth at least this many times the spot price; floors are worth less.
+export const HIT_X = 1;
+export const CHASE_X = 3;
 export const perOf = it => Math.max(1, i0(it && it.per));
 export const qtyU = v => Math.max(0, Math.round(n(v) * 1000) / 1000);           // unit counts can be fractional (2.6 rolls)
 export const pieceName = it => (it.piece && String(it.piece).trim()) || String(it.name || '').replace(/\b(rolls?|tubes?|bags?|boxes?|lots?|sleeves?)\b(\s+of)?/ig, ' ').replace(/\s+/g, ' ').trim() || it.name || '';
@@ -243,7 +246,7 @@ export function bakeSold(inv, set) {
  Budget: cost the set may recover so that, at this spot price and sell-through, profit ≥ goal.
    sold = spots × st;  net = sold × (price × keep − 0.30);  recover ≤ net / (1 + goal)
    recover = all hits' cost + cost of the floors that sell (unsold floors go back to stock).
- Floors: cheapest stock worth less than the spot price. Hits: worth ≥ 1.2× price; chases: worth ≥ 3× price.
+ Floors: cheapest stock worth less than the spot price. Hits: worth ≥ the spot price (HIT_X); chases: worth ≥ 3× price.
  Hits are picked to use the hit budget evenly (chases get up to 60% of it), never overspending. */
 export const PROC_PCT = 0.029, PROC_FIX = 0.30, FEES = { coin: 0.04, std: 0.08 };
 
@@ -308,15 +311,15 @@ export function autoBuild(inv, sets, opts) {
   const chaseShare = Math.max(0, hitBudget) * 0.6;
   for (let k = 0; k < chasesWanted; k++) {
     const maxCost = remaining - (left - 1) * minCost();
-    const cands = units().filter(x => x.val >= price * 3);
-    const x = pick(cands.length ? cands : units().filter(x => x.val >= price * 1.2), chaseShare / chasesWanted, maxCost);
+    const cands = units().filter(x => x.val >= price * CHASE_X);
+    const x = pick(cands.length ? cands : units().filter(x => x.val >= price * HIT_X), chaseShare / chasesWanted, maxCost);
     if (!x) break;
     put(x, 'Chase', 1); remaining -= x.cost; left--; chasesGot++;
   }
   if (chasesGot < chasesWanted) warn.push(`Only ${chasesGot} of ${chasesWanted} chases fit the budget or stock.`);
   for (let k = left; k > 0; k--) {
     const maxCost = remaining - (k - 1) * minCost();
-    let cands = units().filter(x => x.val >= price * 1.2);
+    let cands = units().filter(x => x.val >= price * HIT_X);
     if (!cands.length) cands = units().filter(x => x.val >= price);
     // Keep chase items as chases only (one row per item reads cleaner on Whatnot), unless nothing else fits.
     const notChase = cands.filter(x => !take.has(x.it.id + ':Chase'));

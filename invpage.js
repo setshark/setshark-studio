@@ -1,10 +1,10 @@
 // SetShark Studio: Inventory page (stock table + auto-build a set). Uses the shared db from app.js.
-import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf, perOf, qtyU, fmtUnits, guessPer, pieceName, swapOptions, swapRow, swapMenu } from './inventory.js?v=202612101342';
-import { pricing } from './app.js?v=202612101342';
-import { getPhoto, openEbay } from './scan.js?v=202612101342';
-import { ebayQuery, soldUrl } from './ebay.js?v=202612101342';
-import { resizableColumns } from './cols.js?v=202612101342';
-import { rollup } from './insights.js?v=202612101342';
+import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf, perOf, qtyU, fmtUnits, guessPer, pieceName, swapOptions, swapRow, swapMenu } from './inventory.js?v=202612101353';
+import { pricing } from './app.js?v=202612101353';
+import { getPhoto, openEbay } from './scan.js?v=202612101353';
+import { ebayQuery, soldUrl } from './ebay.js?v=202612101353';
+import { resizableColumns } from './cols.js?v=202612101353';
+import { rollup } from './insights.js?v=202612101353';
 
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
@@ -369,7 +369,7 @@ export function invPage(ctx) {
     h('label', { class: 'lab', style: 'margin:4px 0' }, h('input', { type: 'checkbox', checked: A.useFilters ? true : null, onchange: e => { A.useFilters = e.target.checked; } }), 'Only use items shown by the inventory filters'),
     h('label', { class: 'lab', style: 'margin:6px 0' }, h('input', { type: 'checkbox', checked: A.onlyFree ? true : null, onchange: e => { A.onlyFree = e.target.checked; } }), 'Only stock not already in other sets'),
     h('button', { class: 'btn primary', style: 'width:100%', onclick: () => build(false) }, 'Build it'),
-    h('div', { class: 'note', style: 'margin-top:6px' }, 'Hits are worth at least 1.2× the spot price, chases 3×, floors less than the spot price (by Value, or Cost when there\'s no value).'),
+    h('div', { class: 'note', style: 'margin-top:6px' }, 'Hits are worth at least the spot price, chases 3×, floors less than the spot price (by Value, or Cost when there\'s no value).'),
     out);
 
   paintTiles(); paintRows(); paintBuilt(); paintFilterNote();

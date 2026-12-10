@@ -242,3 +242,5 @@ body.colresizing{cursor:col-resize;user-select:none}
 .chkfix{gap:6px;margin-top:6px}
 tr.flash td{animation:rowflash 1.4s ease}
 @keyframes rowflash{0%,40%{background:#CCFBF1}100%{background:transparent}}
+.toastbtn{margin-left:10px;border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;border-radius:6px;padding:2px 10px;cursor:pointer;font:inherit}
+.toast.show:has(.toastbtn){pointer-events:auto}
