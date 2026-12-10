@@ -1,8 +1,8 @@
 // SetShark Studio: Inventory page (stock table + auto-build a set). Uses the shared db from app.js.
-import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf } from './inventory.js?v=202612101141';
-import { pricing } from './app.js?v=202612101141';
-import { getPhoto } from './scan.js?v=202612101141';
-import { rollup } from './insights.js?v=202612101141';
+import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf } from './inventory.js?v=202612101155';
+import { pricing } from './app.js?v=202612101155';
+import { getPhoto } from './scan.js?v=202612101155';
+import { rollup } from './insights.js?v=202612101155';
 
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
@@ -51,7 +51,7 @@ export function invPage(ctx) {
   }
   const compTip = it => {
     const c = it.comp; if (!c) return null;
-    const lines = [`Comp ${c.estimate === null || c.estimate === undefined ? 'none' : $2(+c.estimate)}${c.low || c.high ? ` (range ${$2(+c.low || 0)}–${$2(+c.high || 0)})` : ''} · ${c.basis || ''} · ${c.confidence || ''} confidence`];
+    const lines = [`Comp ${c.estimate === null || c.estimate === undefined ? 'none' : $2(+c.estimate)}${c.low || c.high ? ` (range ${$2(+c.low || 0)}–${$2(+c.high || 0)})` : ''} · ${c.basis === 'ebay_sold' ? 'eBay sold' : c.basis || ''} · ${c.confidence || ''} confidence`];
     if (c.at) lines.push('Checked ' + new Date(c.at).toLocaleDateString());
     for (const x of (c.sources || []).slice(0, 5)) if (x.price) lines.push(`${$2(+x.price)} ${x.venue || ''}${x.date ? ' · ' + x.date : ''}`);
     if (c.note) lines.push(c.note);
@@ -64,8 +64,8 @@ export function invPage(ctx) {
     try {
       const prev = n(it.val) ? $2(n(it.val)) : '';
       const r = await ctx.api.comps({ name: it.name, description: it.desc, search_query: `${it.name} ${it.desc || ''}`.trim(), category: it.cat || '', recheck: prev ? `${prev}${it.comp && it.comp.basis ? ' (' + it.comp.basis + ')' : ''}` : '' });
-      it.comp = r ? { estimate: r.estimate, low: r.low, high: r.high, basis: r.basis, confidence: r.confidence, note: r.note, at: Date.now(), sources: (r.sources || []).slice(0, 6) } : it.comp;
-      if (r && r.estimate !== null && r.estimate !== undefined) { it.val = r.estimate; toast(`${it.name}: ${$2(r.estimate)}${r.low || r.high ? ` (range ${$2(+r.low || 0)}–${$2(+r.high || 0)})` : ''} · ${r.basis}. Was ${prev || 'blank'}.`); }
+      it.comp = r ? { estimate: r.estimate, low: r.low, high: r.high, basis: r.basis, confidence: r.confidence, note: r.note, link: r.link || null, at: Date.now(), sources: (r.sources || []).slice(0, 6) } : it.comp;
+      if (r && r.estimate !== null && r.estimate !== undefined) { it.val = r.estimate; toast(`${it.name}: ${$2(r.estimate)}${r.low || r.high ? ` (range ${$2(+r.low || 0)}–${$2(+r.high || 0)})` : ''} · ${r.basis === 'ebay_sold' ? `average of ${r.count} eBay sold` : r.basis}. Was ${prev || 'blank'}.`); }
       else toast(`${it.name}: no reliable comps found. Value left as is.`);
       it.updated = Date.now(); persist(); paintTiles(); paintRows();
     } catch (e) { toast((e && e.message) || 'Couldn\'t re-check comps.'); btn.disabled = false; btn.textContent = '↻'; btn.classList.remove('busy'); }
@@ -135,13 +135,85 @@ export function invPage(ctx) {
     return groups.length ? h('div', { class: 'filters' }, ...groups) : null;
   }
 
+  /* ---------- quick add ---------- */
+  // A small window for typing items in fast: fill the line, Enter adds it and clears for the next one.
+  // Same item and description as an existing row adds to its quantity. Optional: find the value from eBay sold.
+  function quickAdd() {
+    const recent = [];
+    let lookup = ctx.api ? localStorage.getItem('ssStudio.qaLookup') !== '0' : false;
+    const f = {};
+    const field = (k, label, attrs = {}) => (f[k] = h('input', { class: 'txt', 'aria-label': label, placeholder: label, ...attrs, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); addOne(); } } }));
+    const catSel = h('select', { class: 'txt', 'aria-label': 'Category' }, h('option', { value: '' }, 'Category (auto)'), ...cats.map(c => h('option', { value: c }, c)));
+    const list = h('div', { class: 'qalist' });
+    const msg = h('div', { class: 'note', 'aria-live': 'polite' }, 'Enter adds the item and starts the next one. Esc closes.');
+    const box = h('div', { class: 'qabox', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Quick add to inventory' },
+      h('div', { class: 'row' }, h('h3', { style: 'margin:0;flex:1' }, 'Quick add'), h('button', { class: 'btn small', onclick: () => close() }, 'Done')),
+      h('div', { class: 'qagrid' },
+        h('label', { class: 'qafull' }, 'Item', field('name', 'Item, e.g. 2024 Silver Eagle')),
+        h('label', { class: 'qafull' }, 'Description / condition', field('desc', 'e.g. BU, 1 oz .999 silver')),
+        h('label', {}, 'Qty', field('qty', 'Qty', { inputmode: 'numeric', value: '1' })),
+        h('label', {}, 'Cost each $', field('cost', 'Cost each', { inputmode: 'decimal' })),
+        h('label', {}, 'Value each $', field('val', 'Value each (blank = look it up)', { inputmode: 'decimal' })),
+        h('label', {}, 'Category', catSel),
+        h('label', {}, 'Location', field('loc', 'Bin / box'))),
+      ctx.api ? h('label', { class: 'lab' }, h('input', { type: 'checkbox', checked: lookup ? true : null, onchange: e => { lookup = e.target.checked; localStorage.setItem('ssStudio.qaLookup', lookup ? '1' : '0'); } }), 'When Value is blank, find it from recent sold prices') : null,
+      h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => addOne() }, 'Add (Enter)'), msg),
+      list);
+    const veil = h('div', { class: 'qaveil', onclick: e => { if (e.target === veil) close(); } }, box);
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    document.body.append(veil); f.name.focus();
+    function close() { document.removeEventListener('keydown', onKey); veil.remove(); ctx.render(); }
+    function paintList() {
+      list.replaceChildren(...recent.slice(0, 10).map(r => h('div', { class: 'qarow' },
+        h('span', { style: 'flex:1;min-width:0' }, h('b', {}, r.qty + '× '), r.name, r.desc ? h('span', { class: 'note' }, ' · ' + r.desc) : null),
+        h('span', { class: 'note' }, r.status),
+        h('button', { class: 'btn small', title: 'Take this back out', onclick: () => undoOne(r) }, '✕'))));
+    }
+    function undoOne(r) {
+      const it = inv.items[r.id];
+      if (it) {
+        if (r.merged) { it.qty = Math.max(0, i0(it.qty) - r.qty); }
+        else { delete inv.items[r.id]; inv.order = inv.order.filter(x => x !== r.id); }
+        persist(); paintTiles(); paintRows();
+      }
+      recent.splice(recent.indexOf(r), 1); paintList();
+    }
+    function addOne() {
+      const name = f.name.value.trim(); if (!name) { f.name.focus(); return; }
+      const d = { name, desc: f.desc.value.trim(), qty: i0(f.qty.value) || 1, cost: f.cost.value.trim() === '' ? '' : n(f.cost.value), val: f.val.value.trim() === '' ? '' : n(f.val.value), cat: catSel.value || '', fuzzy: false };
+      const res = addToInv(inv, d);
+      if (f.loc.value.trim() && !res.item.loc) res.item.loc = f.loc.value.trim();
+      const r = { id: res.item.id, name: res.item.name, desc: res.item.desc, qty: d.qty, merged: res.merged, status: res.merged ? `added to existing (now ${res.item.qty})` : 'added' };
+      recent.unshift(r); paintList();
+      persist(); paintTiles(); paintRows();
+      if (lookup && d.val === '' && ctx.api) {
+        r.status += ' · finding value…'; paintList();
+        const it = res.item;
+        ctx.api.comps({ name: it.name, description: it.desc, search_query: `${it.name} ${it.desc || ''}`.trim(), category: it.cat || '' }).then(c => {
+          if (c && c.estimate !== null && c.estimate !== undefined) {
+            if (it.val === '' || it.val === null || it.val === undefined) it.val = c.estimate;
+            it.comp = { estimate: c.estimate, low: c.low, high: c.high, basis: c.basis, confidence: c.confidence, note: c.note, at: Date.now(), sources: (c.sources || []).slice(0, 6), link: c.link || null };
+            r.status = r.status.replace(' · finding value…', ` · ${$2(c.estimate)} (${c.basis === 'ebay_sold' ? 'eBay sold' : c.basis})`);
+          } else r.status = r.status.replace(' · finding value…', ' · no value found');
+          persist(); paintTiles(); paintRows(); paintList();
+        }).catch(() => { r.status = r.status.replace(' · finding value…', ' · lookup failed'); paintList(); });
+      }
+      for (const k of ['name', 'desc', 'cost', 'val']) f[k].value = '';
+      f.qty.value = '1'; f.name.focus();
+      msg.textContent = `Added ${name}. Next one.`;
+    }
+  }
+
   /* ---------- toolbar ---------- */
   const search = h('input', { class: 'txt', placeholder: 'Search stock', value: U.f.q, style: 'width:200px', oninput: e => { U.f.q = e.target.value; paintRows(); paintFilterNote(); } });
   const toolbar = h('div', { class: 'row' },
     h('b', { style: 'font-size:15px;margin-right:4px' }, 'Inventory'), search,
     h('span', { style: 'flex:1' }),
     h('button', { class: 'btn', onclick: () => { const it = newItem(); inv.items[it.id] = it; inv.order.unshift(it.id); U.sort = 'added'; U.f = { q: '', cat: [], band: [], trait: [], stock: [], loc: [] }; persist(); ctx.render(); setTimeout(() => { const el = document.querySelector(`tr[data-inv="${it.id}"] input`); if (el) el.focus(); }, 30); } }, '+ Add item'),
+    h('button', { class: 'btn primary', title: 'Type items in one after another (Enter adds and starts the next)', onclick: () => quickAdd() }, '⚡ Quick add'),
     ctx.scanButton(),
+    !ctx.scanning() ? h('button', { class: 'btn' + (U.showAB ? ' primary' : ''), onclick: () => { U.showAB = !U.showAB; ctx.render(); } }, U.showAB ? 'Close auto-build' : 'Auto-build a set') : null,
     h('button', { class: 'btn', onclick: () => ctx.pickFile('.csv,.tsv,.txt', text => {
       const rows = ctx.rowsFromTable(ctx.parseTable(text));
       if (!rows.length) { toast('Nothing to import in that file.'); return; }
@@ -199,7 +271,7 @@ export function invPage(ctx) {
       h('a', { href: '#', onclick: e => { e.preventDefault(); A.hits = sug; if (i0(A.chases) > sug) A.chases = Math.max(1, Math.round(sug / 4)); ctx.render(); } }, 'Use that'));
   }
   const ab = h('div', { class: 'card' },
-    h('h3', {}, 'Auto-build a set'),
+    h('div', { class: 'row' }, h('h3', { style: 'margin:0;flex:1' }, 'Auto-build a set'), h('button', { class: 'btn small', 'aria-label': 'Close auto-build', onclick: () => { U.showAB = false; ctx.render(); } }, '✕')),
     h('div', { class: 'note', style: 'margin-bottom:8px' }, 'Picks hits, chases and floors from your stock to hit your price and profit goal.'),
     h('div', { class: 'abgrid' },
       numIn('spots', 'Spots', '70px'), numIn('price', 'Spot price $', '70px'),
@@ -238,12 +310,12 @@ export function invPage(ctx) {
       } });
     side.append(grip);
     ctx.dockScan(side);
-  } else { if (ctx.dockScan) ctx.dockScan(null); side.append(ab); }
+  } else { if (ctx.dockScan) ctx.dockScan(null); if (U.showAB) side.append(ab); }
   return h('div', { class: 'wrap' + (scanning ? ' scanwrap' : '') },
     h('div', { class: 'main' }, toolbar, tiles, filters(), filterNote, ctx.scanArea(), h('div', { class: 'sheet' }, table),
       h('datalist', { id: 'invcats' }, ...cats.map(c => h('option', { value: c }))),
-      h('div', { class: 'note' }, 'On hand goes down by itself as Sold is filled in on sets (typed or from the live tool). Free = on hand minus what unfinished sets still hold. Paste rows from a spreadsheet straight into the table.')),
-    side);
+      h('div', { class: 'note' }, 'Click any cell to edit it. On hand goes down by itself as Sold is filled in on sets (typed or from the live tool). Free = on hand minus what unfinished sets still hold. Cost on hand = what you paid × on hand; value = Value each × on hand. Paste rows from a spreadsheet straight into the table.')),
+    (scanning || U.showAB) ? side : null);
 }
 
 export { guessCat };

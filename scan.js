@@ -1,4 +1,4 @@
-import { sameItem } from './inventory.js?v=202612101141';
+import { sameItem } from './inventory.js?v=202612101155';
 // SetShark Studio: camera scanner. Place an item in frame; when the picture holds still and differs
 // from the empty table (and from the last item), it captures, identifies it, finds sold comps and adds a row.
 // The api object is supplied by index.html (Firebase callables); this file makes no network calls itself.
@@ -332,7 +332,7 @@ export function mountScan(host, { api, onAdd, onUndo, onRecomp, knownComp, toast
     const est = it.comp && Number.isFinite(+it.comp.estimate) ? +it.comp.estimate : '';
     const res = onAdd({
       name: it.id_.name || '', desc: it.id_.description || '', qty: 1, cost: it.cost === '' ? '' : +it.cost, val: est, cert: it.cert || '', grader: it.id_.grader || '',
-      photo: it.id, comp: it.comp ? { estimate: it.comp.estimate, low: it.comp.low, high: it.comp.high, basis: it.comp.basis, confidence: it.comp.confidence, at: Date.now(), sources: (it.comp.sources || []).slice(0, 6) } : null
+      photo: it.id, comp: it.comp ? { estimate: it.comp.estimate, low: it.comp.low, high: it.comp.high, basis: it.comp.basis, confidence: it.comp.confidence, note: it.comp.note, link: it.comp.link || null, at: Date.now(), sources: (it.comp.sources || []).slice(0, 6) } : null
     });
     state.lastAdded = { name: it.id_.name || '', desc: it.id_.description || '', qty: 1, cost: it.cost === '' ? '' : +it.cost, val: est, photo: it.id, comp: null, slab: !!it.cert };
     it.added = true; it.merged = res && res.merged; it.addRes = res || null; paint();
@@ -360,8 +360,9 @@ export function mountScan(host, { api, onAdd, onUndo, onRecomp, knownComp, toast
         comp ? h('div', { style: 'font-size:12.5px' },
           it.status !== 'comping' ? h('button', { class: 'btn small', style: 'float:right;margin-left:6px', title: 'Look up recent sold prices again', onclick: () => getComps(it) }, '↻ Re-check comps') : null,
           h('b', {}, money(comp.estimate)), comp.low || comp.high ? h('span', { class: 'note' }, ` range ${money(comp.low)}–${money(comp.high)}`) : null,
-          h('span', { class: 'note' }, ` · ${comp.basis || 'comps'} · ${comp.confidence || ''} confidence${it.compReused ? ' · same as your earlier scan' : ''}`),
+          h('span', { class: 'note' }, ` · ${({ ebay_sold: 'eBay sold', sold: 'sold', auction: 'auction', price_guide: 'price guide', retail_ask: 'asking prices', melt: 'melt' })[comp.basis] || comp.basis || 'comps'} · ${comp.confidence || ''} confidence${it.compReused ? ' · same as your earlier scan' : ''}`),
           comp.note ? h('div', { class: 'note' }, comp.note) : null,
+          comp.link ? h('a', { href: comp.link, target: '_blank', rel: 'noopener', class: 'note', style: 'margin-right:8px' }, 'See the sales on eBay ↗') : null,
           (comp.sources && comp.sources.length) ? h('div', { class: 'note', style: 'display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:2px' }, 'Sources:', comp.sources.slice(0, 5).map(s => h('a', { href: s.url, target: '_blank', rel: 'noopener', title: s.title || s.url }, (s.price ? money(s.price) + ' ' : '') + (s.venue || hostOf(s.url))))) : null) : null,
         it.status === 'ready' && !it.added ? h('div', { class: 'row', style: 'gap:6px' },
           h('label', { class: 'lab' }, 'Cost $', h('input', { class: 'txt', style: 'width:70px;padding:4px 6px', inputmode: 'decimal', value: it.cost, oninput: e => { it.cost = e.target.value; } })),

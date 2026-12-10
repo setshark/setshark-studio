@@ -7,7 +7,7 @@
 //   free   = onHand − inSets  (can go negative: more promised to sets than you have)
 // So Sold counts typed in the set builder or applied from the live tool update stock with no extra step.
 
-export const CATEGORIES = ['Coins', 'Bullion', 'Currency', 'Cards', 'Other'];
+export const CATEGORIES = ['Coins', 'Bullion', 'Currency', 'Cards', 'Collectibles', 'Other'];
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -24,12 +24,13 @@ export function itemTokens(name, desc) {
     .replace(/\b(\d{4})\s*-\s*([a-z]{1,2})\b/g, '$1$2').replace(/\b(1[6-9]\d{2}|20\d{2})\s+(cc|d|s|p|w|o)\b/g, '$1$2')   // 1921-D, 1921 D -> 1921d
     .replace(/\b(grams?|gr)\b/g, 'g').replace(/\b(ounces?|ozt|troy)\b/g, m => (m === 'troy' ? '' : 'oz'))
     .replace(/(\d)(g|oz|kg)\b/g, '$1 $2')                               // 5g -> 5 g
-    .replace(/\b(ms|pf|pr|sp|au|xf|ef|vf|f|vg|g)\s+(\d{1,2})\b/g, '$1$2')   // MS 65 -> ms65
+    .replace(/\b(ms|pf|pr|sp|au|xf|ef|vf|vg)\s*-?\s*(\d{1,2})\b/g, '$1$2')   // MS 65, MS-65 -> ms65
     .replace(/\.(\d{3,4})\b/g, '$1')                                     // .999 -> 999
     .replace(/[^a-z0-9/ ]+/g, ' ');
   return t.split(/\s+/).filter(w => w && !STOP.has(w));
 }
 const isYear = w => /^(1[6-9]|20)\d{2}[a-z]{0,2}$/.test(w);
+export const yearKey = w => w.replace(/p$/, '');   // 1887-P is the plain 1887 (Philadelphia)
 const isGrade = w => /^(ms|pf|pr|sp|au|xf|ef|vf|vg)\d{1,2}$/.test(w);
 export function sameItem(a, b) {
   const A = itemTokens(a.name, a.desc), B = itemTokens(b.name, b.desc);
@@ -120,6 +121,7 @@ export function guessCat(t) {
   if (/\b(bar|round|oz|bullion|ingot)\b/.test(t) && !/\b(proof|ms\d|pf\d|pr\d|pcgs|ngc)\b/.test(t)) return 'Bullion';
   if (/\b(cent|penny|nickel|dime|quarter|half|dollar|eagle|morgan|peace|coin|maple|libertad|krugerrand|sovereign)\b/.test(t)) return 'Coins';
   if (/\b(card|psa|bgs|cgc|pokemon|pokémon|rookie|tcg)\b/.test(t)) return 'Cards';
+  if (/\b(funko|figure|figurine|toy|pin|pins|comic|cartridge|nes|snes|memorabilia|autograph|signed photo|lego|hot wheels|collectible|collectibles|veefriends|challenge coin|medal|token|display)\b/.test(t)) return 'Collectibles';
   return '';
 }
 

@@ -1,7 +1,7 @@
 // SetShark Studio: eBay sold prices, read through the Studio extension in the seller's own Chrome.
 // The extension fetches eBay's public "Sold items" search page (the same page you'd open yourself);
 // this file reads the listings, keeps the sales that are really this item, and averages the recent ones.
-import { itemTokens } from './inventory.js?v=202612101151';
+import { itemTokens, yearKey } from './inventory.js?v=202612101155';
 
 const pending = new Map();
 let seq = 0;
@@ -22,7 +22,8 @@ function askExtension(q) {
 
 export const ebayQuery = item => String(item.search_query || `${item.name || ''} ${item.description || item.desc || ''}`)
   .replace(/\(?\s*cert(ificate)?\s*(no\.?|#|number)?\s*[:#]?\s*[0-9A-Z-]{6,}\)?/ig, ' ')
-  .replace(/[^\w\s/.$-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+  .replace(/[^\w\s/.$-]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ')
+  .filter((w, i, a) => a.findIndex(x => x.toLowerCase() === w.toLowerCase()) === i && !/^(raw|in|with|and|the)$/i.test(w)).join(' ').slice(0, 120);
 export const soldUrl = q => `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(q)}&LH_Sold=1&LH_Complete=1&_sop=13&_ipg=120`;
 
 /* ---------- reading the page ---------- */
@@ -54,16 +55,26 @@ const isGrade = w => /^(ms|pf|pr|sp|au|xf|ef|vf|vg)\d{1,2}$/.test(w);
 const LOT = /\b(lot|lots|set of|bundle|roll|x\s?\d{1,3}|\d{1,3}\s?x|\d{1,3}\s?(pcs|pieces|coins|bars|rounds))\b/i;
 export function relevant(item, title) {
   const I = itemTokens(item.name, item.description || item.desc), N = itemTokens(item.name, ''), T = new Set(itemTokens(title, ''));
-  const has = w => T.has(w) || (isYear(w) && T.has(w.replace(/[a-z]+$/, '')));   // "2010w" in the item, "2010" in a title is fine
+  const proof = L => L.some(w => w === 'proof' || w === 'pf' || w === 'pr');
+  const proofItem = proof(I);
+  const TY = new Set([...T].filter(isYear).map(yearKey));
+  // a year matches with the same mint mark, or when the title leaves the mint mark out ("2010-W" item, "2010" title)
+  const TB = new Set([...T].filter(isYear).map(w => w.replace(/[a-z]+$/, '')));
+  const has = w => T.has(w) || (isYear(w) && (TY.has(yearKey(w)) || (proofItem && TY.has(w.replace(/[a-z]+$/, ''))) || (!/[a-z]$/.test(yearKey(w)) && TB.has(w))));
   // years, grades and grader in the item must be in the title
   for (const w of new Set(I)) if ((isYear(w) || isGrade(w) || GRADERS.has(w)) && !has(w)) return false;
   // a title with another year, grade or grader is a different item
   for (const w of T) {
     if (isGrade(w) && !I.includes(w)) return false;
     if (GRADERS.has(w) && !I.includes(w)) return false;
-    if (isYear(w) && !I.some(x => x === w || x.replace(/[a-z]+$/, '') === w.replace(/[a-z]+$/, ''))) return false;
+    if (isYear(w)) {
+      // A plain year in the item means no mint mark (or P); a title with another mint mark is another coin,
+      // except proofs, which are often struck at W or S and listed with or without the letter.
+      const base = w.replace(/[a-z]+$/, ''), mk = yearKey(w).slice(base.length);
+      const ok = I.some(x => isYear(x) && x.replace(/[a-z]+$/, '') === base && (yearKey(x) === yearKey(w) || !mk || (yearKey(x) === base && proofItem && /^(w|s)$/.test(mk))));
+      if (!ok) return false;
+    }
   }
-  const proof = L => L.some(w => w === 'proof' || w === 'pf' || w === 'pr');
   if (proof(I) !== proof([...T])) return false;
   // weights must match: with a unit in the item (oz, g, 1/10), its amounts must all be in the title
   const amounts = [...new Set(I)].filter(w => /^\d+(\/\d+)?$/.test(w) && !isYear(w) && !/^9{2,4}$/.test(w) && w !== '90');

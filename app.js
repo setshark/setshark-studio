@@ -1,12 +1,13 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612101141';
-import { emptyInv, addToInv, bakeSold, stock, sameItem } from './inventory.js?v=202612101141';
-import { invPage } from './invpage.js?v=202612101141';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101141';
-import { emptyBuys, importWins } from './purchases.js?v=202612101141';
-import { insightsPage } from './insights.js?v=202612101141';
+import { mountScan } from './scan.js?v=202612101155';
+import { emptyInv, addToInv, bakeSold, stock, sameItem } from './inventory.js?v=202612101155';
+import { ebayComp } from './ebay.js?v=202612101155';
+import { invPage } from './invpage.js?v=202612101155';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101155';
+import { emptyBuys, importWins } from './purchases.js?v=202612101155';
+import { insightsPage } from './insights.js?v=202612101155';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -285,6 +286,11 @@ export function start(root, opts = {}) {
   let saveTimer = null, saveFailed = false;
   let scanOpen = false, scanUI = null;
   const live = { ext: false, results: [] };
+  // Comps: eBay sold listings first (read through the Studio extension in your own Chrome), else the server lookup.
+  const compsApi = opts.api ? { ...opts.api, comps: async item => {
+    if (live.ext) { try { const e = await ebayComp(item); if (e) return e; } catch { /* fall back */ } }
+    return opts.api.comps(item);
+  } } : null;
   const scanHost = document.createElement('div');
 
   const cur = () => db.sets[db.current] || db.sets[db.order[0]];
@@ -392,7 +398,7 @@ export function start(root, opts = {}) {
   function scanButton() {
     return opts.api ? h('button', { class: 'btn' + (scanOpen ? ' primary' : ''), onclick: () => {
       scanOpen = !scanOpen;
-      if (scanOpen && !scanUI) scanUI = mountScan(scanHost, { api: opts.api, onAdd: d => page === 'inv' ? addScannedInv(d) : page === 'ord' ? addScannedOrd(d) : addScanned(d), onUndo: undoScanned, onRecomp: recompScanned, knownComp, toast, h, findCert });
+      if (scanOpen && !scanUI) scanUI = mountScan(scanHost, { api: compsApi, onAdd: d => page === 'inv' ? addScannedInv(d) : page === 'ord' ? addScannedOrd(d) : addScanned(d), onUndo: undoScanned, onRecomp: recompScanned, knownComp, toast, h, findCert });
       if (!scanOpen && scanUI) { scanUI.destroy(); scanUI = null; scanHost.replaceChildren(); }
       render();
     } }, scanOpen ? 'Close scanner' : (page === 'inv' ? 'Scan into inventory' : page === 'ord' ? 'Scan items received' : 'Scan items')) : null;
@@ -460,7 +466,7 @@ export function start(root, opts = {}) {
     persist(true); goPage('sets'); toast('Set made from inventory. Check it, then copy it for Whatnot.');
   }
   const invCtx = {
-    db, h, toast, api: opts.api || null, ui: invUI, persist: now => persist(now), render: () => render(), pickFile: (a, cb) => pickFile(a, cb), download: (a, b, c) => download(a, b, c),
+    db, h, toast, api: compsApi, ui: invUI, persist: now => persist(now), render: () => render(), pickFile: (a, cb) => pickFile(a, cb), download: (a, b, c) => download(a, b, c),
     parseTable, rowsFromTable, scanButton: () => scanButton(), scanArea: () => scanOpen ? scanHost : null, dockScan: el => { if (scanUI && scanUI.dock) scanUI.dock(el); }, scanning: () => !!(scanOpen && scanUI), createSet: createSetFromBuild
   };
   function invPicker(s) {
