@@ -236,3 +236,9 @@ table.grid th.sortable{cursor:pointer;user-select:none}table.grid th.sortable:ho
 table.grid thead tr:last-child th{border-right:1px solid #DCE5F0}
 table.grid tbody td{border-right:1px solid #EEF2F7}
 body.colresizing{cursor:col-resize;user-select:none}
+
+.chk.clickable{cursor:pointer}
+.chk.clickable:hover{filter:brightness(.97)}
+.chkfix{gap:6px;margin-top:6px}
+tr.flash td{animation:rowflash 1.4s ease}
+@keyframes rowflash{0%,40%{background:#CCFBF1}100%{background:transparent}}

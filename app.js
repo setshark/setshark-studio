@@ -1,14 +1,14 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612101338';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert } from './inventory.js?v=202612101338';
-import { ebayComp } from './ebay.js?v=202612101338';
-import { resizableColumns } from './cols.js?v=202612101338';
-import { invPage } from './invpage.js?v=202612101338';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101338';
-import { emptyBuys, importWins } from './purchases.js?v=202612101338';
-import { insightsPage } from './insights.js?v=202612101338';
+import { mountScan } from './scan.js?v=202612101342';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert } from './inventory.js?v=202612101342';
+import { ebayComp } from './ebay.js?v=202612101342';
+import { resizableColumns } from './cols.js?v=202612101342';
+import { invPage } from './invpage.js?v=202612101342';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101342';
+import { emptyBuys, importWins } from './purchases.js?v=202612101342';
+import { insightsPage } from './insights.js?v=202612101342';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -157,8 +157,8 @@ const RX = {
 export function checks(set) {
   const out = [];
   const rowIssue = {};
-  const add = (level, msg, rowId) => {
-    out.push({ level, msg, rowId });
+  const add = (level, msg, rowId, fix) => {
+    out.push({ level, msg, rowId, fix });
     if (rowId) rowIssue[rowId] = rowIssue[rowId] === 'err' ? 'err' : level;
   };
   const exp = expand(set);
@@ -174,17 +174,17 @@ export function checks(set) {
     if (!name) add('err', `Row ${n}: no item name.`, r.id);
     if (int(r.qty) < 1) add('err', `Row ${n}: quantity is 0.`, r.id);
     if (int(r.sold) > int(r.qty)) add('err', `Row ${n}: sold (${int(r.sold)}) is more than the quantity (${int(r.qty)}).`, r.id);
-    if (!desc && !r.env) add('warn', `Row ${n}: no description. Whatnot's checklist needs each item's condition.`, r.id);
+    if (!desc && !r.env) add('warn', `Row ${n}: no description. Whatnot's checklist needs each item's condition.`, r.id, 'cond');
     if (RX.paper.test(text)) paper++; else coin++;
     if (!set.coinRules) return;
     const graded = RX.grader.test(text);
     if (RX.ase.test(text) && !RX.proofish.test(text) && !graded)
-      add('err', `Row ${n}: non-proof Silver Eagles aren't allowed in Coins & Money surprise sets (rule since Jan 13, 2026) unless graded.`, r.id);
+      add('err', `Row ${n}: non-proof Silver Eagles aren't allowed in Coins & Money surprise sets (rule since Jan 13, 2026) unless graded.`, r.id, 'ase');
     else if (RX.bar.test(text) && !graded && !RX.proofish.test(text) && !/limited|mintage|numbered/i.test(text))
-      add('warn', `Row ${n}: generic bars and rounds don't count as collectible bullion unless graded, proof or limited mintage.`, r.id);
-    if (graded && !RX.grade.test(text) && !RX.genericGrade.test(text)) add('warn', `Row ${n}: graded coins must show their grade (for example MS65).`, r.id);
+      add('warn', `Row ${n}: generic bars and rounds don't count as collectible bullion unless graded, proof or limited mintage.`, r.id, 'bar');
+    if (graded && !RX.grade.test(text) && !RX.genericGrade.test(text)) add('warn', `Row ${n}: graded coins must show their grade (for example MS65).`, r.id, 'grade');
     if (!graded && desc && !RX.cond.test(desc) && !RX.proofish.test(desc))
-      add('warn', `Row ${n}: raw coins need a condition group: Poor–Fair, Good–Extremely Fine, or Uncirculated–Mint.`, r.id);
+      add('warn', `Row ${n}: raw coins need a condition group: Poor–Fair, Good–Extremely Fine, or Uncirculated–Mint.`, r.id, 'cond');
   });
   if (paper && coin) add('err', 'This set mixes coins and paper money. Whatnot doesn\'t allow that in one surprise set.');
   if (set.envDesc === 'blank' && rows.some(r => r.env))
@@ -575,7 +575,7 @@ export function start(root, opts = {}) {
 
     const body = view === 'compact' ? compactSheet(s) : exportSheet(s);
     return h('div', { class: 'main' }, tools, scanOpen ? scanHost : null, invPick ? invPicker(s) : null, opts2, body,
-      h('div', { class: 'card' }, h('h3', {}, 'Rules check'), h('div', { class: 'checks', 'data-checks': true }),
+      h('div', { class: 'card' }, h('div', { class: 'row' }, h('h3', { style: 'margin:0;flex:1' }, 'Rules check'), h('button', { class: 'btn small', title: 'Checks run as you type; this runs them again now', onclick: () => { recalc(); const n = root.querySelectorAll('[data-checks] .chk.warn, [data-checks] .chk.err').length; toast(n ? `${n} thing${n > 1 ? 's' : ''} still to look at.` : 'All clear.'); } }, '↻ Re-check')), h('div', { class: 'checks', 'data-checks': true }),
         h('label', { class: 'lab', style: 'margin-top:8px' }, h('input', { type: 'checkbox', checked: s.coinRules ? true : null, onchange: e => { s.coinRules = e.target.checked; persist(); recalc(); } }), 'Check against Whatnot\'s Coins & Money surprise-set rules')));
   }
 
@@ -593,6 +593,34 @@ export function start(root, opts = {}) {
   }
   const sortTh = (s, label, key, cls) => h('th', { class: [cls || '', 'sortable', s.sortBy === key ? 'on' : ''].join(' ').trim(), title: 'Sort the set by ' + label.toLowerCase(), onclick: () => sortRows(s, key) },
     label, s.sortBy === key ? (s.sortDir < 0 ? ' ▼' : ' ▲') : '');
+
+  /* ---- Rules check: click a row's warning to jump to it; quick fixes add the missing words to its description ---- */
+  function goRow(s, rowId, col = 1) {
+    const i = s.rows.findIndex(r => r.id === rowId); if (i < 0) return;
+    const tr = root.querySelector(`tr[data-row="${rowId}"]`);
+    if (tr) { tr.scrollIntoView({ block: 'center', behavior: 'smooth' }); tr.classList.remove('flash'); void tr.offsetWidth; tr.classList.add('flash'); }
+    setTimeout(() => focusCell(i, col), 250);
+  }
+  function addToDesc(s, rowId, words) {
+    const r = s.rows.find(x => x.id === rowId); if (!r) return;
+    const d = (r.desc || '').trim();
+    r.desc = d ? (d.endsWith(',') ? d + ' ' : d + ', ') + words : words;
+    persist(); render(); toast(`Row updated: ${r.desc}`);
+    setTimeout(() => goRow(s, rowId), 50);
+  }
+  function checkItem(s, x) {
+    const fixes = [];
+    const b = (label, fn, title) => h('button', { class: 'btn small', title: title || null, onclick: e => { e.stopPropagation(); fn(); } }, label);
+    if (x.rowId) {
+      if (x.fix === 'cond') fixes.push(...['Poor–Fair', 'Good–Extremely Fine', 'Uncirculated–Mint'].map(g => b('+ ' + g, () => addToDesc(s, x.rowId, g), 'Add this condition group to the description')));
+      if (x.fix === 'bar') fixes.push(b('+ Limited mintage', () => addToDesc(s, x.rowId, 'Limited mintage')), b('+ Proof', () => addToDesc(s, x.rowId, 'Proof')));
+      if (x.fix === 'grade') fixes.push(...['Genuine', 'Gem Uncirculated', 'Details'].map(g => b('+ ' + g, () => addToDesc(s, x.rowId, g))), h('span', { class: 'note' }, 'or type the number grade, e.g. MS65'));
+      if (x.fix === 'ase') fixes.push(b('Delete this row', () => { s.rows = s.rows.filter(r => r.id !== x.rowId); if (!s.rows.length) s.rows.push(blankRow()); persist(); render(); }));
+      fixes.push(b('Edit row', () => goRow(s, x.rowId)));
+    }
+    return h('div', { class: 'chk ' + x.level + (x.rowId ? ' clickable' : ''), title: x.rowId ? 'Click to go to this row' : null, onclick: x.rowId ? () => goRow(s, x.rowId) : null },
+      h('div', {}, x.msg), fixes.length ? h('div', { class: 'row chkfix' }, ...fixes) : null);
+  }
 
   function compactSheet(s) {
     const tbody = h('tbody');
@@ -829,7 +857,7 @@ export function start(root, opts = {}) {
         for (const r of shortRows) ch.list.push({ level: 'warn', msg: `Not enough ${r.name} in inventory: ${-S[r.invId].free} more promised to sets than you have on hand.` });
       }
     }
-    if (c) c.replaceChildren(...ch.list.map(x => h('div', { class: 'chk ' + x.level }, x.msg)));
+    if (c) c.replaceChildren(...ch.list.map(x => checkItem(s, x)));
     root.querySelectorAll('tr[data-row]').forEach(tr => {
       tr.classList.toggle('warnrow', ch.rowIssue[tr.dataset.row] === 'warn');
       tr.classList.toggle('errrow', ch.rowIssue[tr.dataset.row] === 'err');
