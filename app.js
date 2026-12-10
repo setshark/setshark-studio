@@ -1,14 +1,14 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612101355';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X } from './inventory.js?v=202612101355';
-import { ebayComp } from './ebay.js?v=202612101355';
-import { resizableColumns } from './cols.js?v=202612101355';
-import { invPage } from './invpage.js?v=202612101355';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101355';
-import { emptyBuys, importWins } from './purchases.js?v=202612101355';
-import { insightsPage } from './insights.js?v=202612101355';
+import { mountScan } from './scan.js?v=202612101359';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X } from './inventory.js?v=202612101359';
+import { ebayComp } from './ebay.js?v=202612101359';
+import { resizableColumns } from './cols.js?v=202612101359';
+import { invPage } from './invpage.js?v=202612101359';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101359';
+import { emptyBuys, importWins } from './purchases.js?v=202612101359';
+import { insightsPage } from './insights.js?v=202612101359';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -74,6 +74,9 @@ export function expand(set) {
   const start = Math.max(0, int(set.numStart === '' ? 1 : set.numStart));
   const out = [];
   let env = 0;
+  // Numbers run through the whole set (row 1 → #1, row 2 → #2, a qty-2 row takes two numbers),
+  // unless the set is set to restart numbering on each row.
+  let seq = start;
   set.rows.forEach((r, i) => {
     if (!filled(r)) return;
     const name = (r.name || '').trim(), desc = (r.desc || '').trim(), q = int(r.qty);
@@ -87,7 +90,7 @@ export function expand(set) {
         out.push({ name: `${(set.envName || 'Envelope').trim()} #${env}`, desc: d, qty: 1, src: `row ${i + 1}: ${name || '(no name)'} (envelope)`, row: r.id });
       }
     } else if (r.num) {
-      for (let k = 0; k < q; k++) out.push({ name: fmt(name, start + k), desc, qty: 1, src: `row ${i + 1} (numbered)`, row: r.id });
+      for (let k = 0; k < q; k++) out.push({ name: fmt(name, set.numRestart ? start + k : seq++), desc, qty: 1, src: `row ${i + 1} (numbered)`, row: r.id });
     } else {
       out.push({ name, desc, qty: q, src: `row ${i + 1}`, row: r.id });
     }
@@ -573,6 +576,9 @@ export function start(root, opts = {}) {
       h('label', { class: 'lab', title: 'Adds " ?" to the end of these names in the copy for Whatnot. Your rows keep their names.' }, 'Add ? to',
         h('select', { class: 'txt', 'aria-label': 'Add a question mark to hit names', onchange: e => { s.hitMark = e.target.value; persist(); recalc(); render(); } },
           ...[['', 'No names'], ['hits', 'Hits'], ['hits+chases', 'Hits and chases']].map(([v, l]) => h('option', { value: v, selected: (s.hitMark || '') === v ? true : null }, l)))),
+      h('label', { class: 'lab', title: 'Count through the whole set (1, 2, 3…), or start again at each numbered row' }, 'Count',
+        h('select', { class: 'txt', 'aria-label': 'How numbers count', onchange: e => { s.numRestart = e.target.value === 'row'; persist(); recalc(); render(); } },
+          h('option', { value: 'set', selected: s.numRestart ? null : true }, 'Through the set'), h('option', { value: 'row', selected: s.numRestart ? true : null }, 'Restart each row'))),
       h('label', { class: 'lab' }, 'Start at', h('input', { class: 'txt', style: 'width:56px', type: 'number', min: 0, value: s.numStart, oninput: e => { s.numStart = e.target.value; persist(); recalc(); } })));
 
     const body = view === 'compact' ? compactSheet(s) : exportSheet(s);
