@@ -1,12 +1,12 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612101121';
-import { emptyInv, addToInv, bakeSold, stock } from './inventory.js?v=202612101121';
-import { invPage } from './invpage.js?v=202612101121';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101121';
-import { emptyBuys, importWins } from './purchases.js?v=202612101121';
-import { insightsPage } from './insights.js?v=202612101121';
+import { mountScan } from './scan.js?v=202612101136';
+import { emptyInv, addToInv, bakeSold, stock, sameItem } from './inventory.js?v=202612101136';
+import { invPage } from './invpage.js?v=202612101136';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101136';
+import { emptyBuys, importWins } from './purchases.js?v=202612101136';
+import { insightsPage } from './insights.js?v=202612101136';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -360,13 +360,13 @@ export function start(root, opts = {}) {
     const s = cur();
     const key = r => ((r.name || '') + '|' + (r.desc || '')).toLowerCase().replace(/\s+/g, ' ').trim();
     const k = key(d);
-    const hit = s.rows.find(r => filled(r) && key(r) === k);
+    const hit = s.rows.find(r => filled(r) && key(r) === k) || s.rows.find(r => filled(r) && sameItem(r, d));
     if (hit) {
       hit.qty = int(hit.qty) + 1;
       if (d.cert) hit.certs = [...(hit.certs || []), d.cert];
       if ((hit.val === '' || hit.val === null) && d.val !== '') hit.val = d.val;
-      persist(); render(); toast(`Another ${d.name}: now ${hit.qty}.`);
-      return { merged: true };
+      persist(); render(); toast(`Another ${hit.name}: now ${hit.qty}.`);
+      return { merged: true, kind: 'set', set: s.id, row: hit.id, cert: d.cert || '' };
     }
     const { cert, grader, ...rest } = d;
     const row = { ...blankRow(), ...rest, certs: cert ? [cert] : [] };
@@ -374,7 +374,7 @@ export function start(root, opts = {}) {
     s.rows.splice(at, 0, row);
     if (filled(s.rows[s.rows.length - 1])) s.rows.push(blankRow());
     persist(); render(); toast(`Added ${d.name || 'item'}${d.val !== '' ? ' at ' + money(+d.val) : ''}.`);
-    return { merged: false };
+    return { merged: false, kind: 'set', set: s.id, row: row.id, cert: cert || '' };
   }
 
   /* ---- render ---- */
@@ -392,7 +392,7 @@ export function start(root, opts = {}) {
   function scanButton() {
     return opts.api ? h('button', { class: 'btn' + (scanOpen ? ' primary' : ''), onclick: () => {
       scanOpen = !scanOpen;
-      if (scanOpen && !scanUI) scanUI = mountScan(scanHost, { api: opts.api, onAdd: d => page === 'inv' ? addScannedInv(d) : page === 'ord' ? addScannedOrd(d) : addScanned(d), toast, h, findCert });
+      if (scanOpen && !scanUI) scanUI = mountScan(scanHost, { api: opts.api, onAdd: d => page === 'inv' ? addScannedInv(d) : page === 'ord' ? addScannedOrd(d) : addScanned(d), onUndo: undoScanned, toast, h, findCert });
       if (!scanOpen && scanUI) { scanUI.destroy(); scanUI = null; scanHost.replaceChildren(); }
       render();
     } }, scanOpen ? 'Close scanner' : (page === 'inv' ? 'Scan into inventory' : page === 'ord' ? 'Scan items received' : 'Scan items')) : null;
@@ -416,7 +416,25 @@ export function start(root, opts = {}) {
     const r = addToInv(db.inv, d);
     persist(); render();
     toast(r.merged ? `Another ${r.item.name}: now ${r.item.qty} received.` : `Added ${r.item.name || 'item'} to inventory${d.val !== '' && d.val !== undefined ? ' at ' + money(+d.val) : ''}.`);
-    return { merged: r.merged };
+    return { merged: r.merged, repeat: r.repeat, kind: 'inv', id: r.item.id, cert: d.cert || '' };
+  }
+  // Undo one scanned add (the Scanned list's "Undo add"). Returns true when done.
+  function undoScanned(res) {
+    if (!res || res.repeat) return !!res;
+    const dropCert = o => { if (res.cert && o.certs) o.certs = o.certs.filter(c => c !== String(res.cert).toUpperCase() && c !== res.cert); };
+    if (res.kind === 'inv') {
+      const it = db.inv.items[res.id]; if (!it) return true;
+      if (res.merged) { it.qty = Math.max(0, (parseInt(it.qty, 10) || 0) - 1); dropCert(it); it.updated = Date.now(); toast(`Took one ${it.name} back out: now ${it.qty}.`); }
+      else { delete db.inv.items[res.id]; db.inv.order = db.inv.order.filter(x => x !== res.id); toast(`Removed ${it.name || 'item'} from inventory.`); }
+      persist(); render(); return true;
+    }
+    if (res.kind === 'set') {
+      const st = db.sets[res.set]; const r = st && st.rows.find(x => x.id === res.row); if (!r) return true;
+      if (res.merged) { r.qty = Math.max(0, int(r.qty) - 1); dropCert(r); toast(`Took one ${r.name} back out: now ${r.qty}.`); }
+      else { st.rows = st.rows.filter(x => x !== r); if (!st.rows.length) st.rows.push(blankRow()); toast(`Removed ${r.name || 'row'} from the set.`); }
+      persist(); render(); return true;
+    }
+    return false;   // Orders check-ins are undone on the Orders page
   }
   function goPage(p) { page = p; P.page = p; savePrefs(P); render(); window.scrollTo(0, 0); }
   function createSetFromBuild(res, A) {

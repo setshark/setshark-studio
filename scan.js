@@ -115,7 +115,7 @@ export async function readBarcode(dataUrl) {
 }
 const stripCert = d => String(d || '').replace(/\s*[(,;]?\s*cert(ificate)?\s*(no\.?|#|number)?\s*[:#]?\s*[0-9A-Z-]{6,}\)?/i, '').trim();
 
-export function mountScan(host, { api, onAdd, toast, h, findCert }) {
+export function mountScan(host, { api, onAdd, onUndo, toast, h, findCert }) {
   const state = { stream: null, timer: null, watcher: makeWatcher(), items: [], auto: true, autoAdd: localStorage.getItem('ssStudio.autoAdd') !== '0', devices: [], deviceId: localStorage.getItem('ssStudio.cam') || '', compMode: localStorage.getItem('ssStudio.compMode') || 'auto', lastAdded: null };
   // The whole camera picture is always shown at its own shape, never cropped to fill a box (that made it look ~2x zoomed).
   // The frame shape is a guide drawn on top; only what's inside the guide is sent, at the camera's full resolution.
@@ -289,6 +289,7 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
       const key = compKey(it.id_);
       it.comp = cacheGet(key);
       if (!it.comp && state.compMode === 'auto') { it.status = 'comping'; paint(); it.comp = await api.comps(it.id_); if (it.comp) cachePut(key, it.comp); }
+      if (it.gone) return;
       it.status = 'ready'; paint();
       if (state.autoAdd && (it.id_.confidence ?? 0) >= 0.6) add(it);
     } catch (e) {
@@ -306,7 +307,7 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
     onAdd({ ...state.lastAdded });
   }
   function add(it) {
-    if (it.added || !it.id_) return;
+    if (it.added || it.gone || !it.id_) return;
     if (it.cert && !it.forceAdd) {
       const where = findCert && findCert(it.cert);
       if (where) { it.status = 'dup'; it.dup = where; paint(); return; }
@@ -317,7 +318,7 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
       photo: it.id, comp: it.comp ? { estimate: it.comp.estimate, low: it.comp.low, high: it.comp.high, basis: it.comp.basis, confidence: it.comp.confidence, at: Date.now(), sources: (it.comp.sources || []).slice(0, 6) } : null
     });
     state.lastAdded = { name: it.id_.name || '', desc: it.id_.description || '', qty: 1, cost: it.cost === '' ? '' : +it.cost, val: est, photo: it.id, comp: null, slab: !!it.cert };
-    it.added = true; it.merged = res && res.merged; paint();
+    it.added = true; it.merged = res && res.merged; it.addRes = res || null; paint();
   }
 
   const money = n => Number.isFinite(+n) && n !== '' && n !== null ? '$' + (+n).toLocaleString('en-US', { minimumFractionDigits: +n % 1 ? 2 : 0, maximumFractionDigits: 2 }) : '—';
@@ -330,7 +331,8 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
     return h('div', { style: `display:flex;gap:10px;border:1px solid ${it.status === 'error' || it.status === 'none' ? '#F5A3A3' : it.status === 'dup' ? '#FCD34D' : '#D6E3F3'};border-radius:10px;padding:8px;background:${it.added ? '#F6FBFA' : '#fff'}` },
       h('img', { src: it.thumb, alt: I.name || 'Scanned item', style: 'width:84px;height:63px;object-fit:cover;border-radius:6px;flex-shrink:0' }),
       h('div', { style: 'flex:1;min-width:0;display:flex;flex-direction:column;gap:5px' },
-        h('div', { class: 'row', style: 'gap:6px' }, h('b', { style: 'font-size:12px;color:' + (it.status === 'error' || it.status === 'none' ? '#9B1C1C' : '#0E7C70') }, statusTxt), conf ? h('span', { class: 'note' }, conf) : null,
+        h('div', { class: 'row', style: 'gap:6px' }, h('button', { class: 'btn small rm', style: 'order:9;margin-left:auto', title: it.added ? 'Wrong item: take it back out' : 'Wrong scan: don\'t add it', onclick: () => removeCard(it) }, it.added ? '✕ Undo add' : '✕ Remove'),
+          h('b', { style: 'font-size:12px;color:' + (it.status === 'error' || it.status === 'none' ? '#9B1C1C' : '#0E7C70') }, statusTxt), conf ? h('span', { class: 'note' }, conf) : null,
           (I.uncertain_fields && I.uncertain_fields.length) ? h('span', { class: 'note', style: 'color:#7C4A03' }, 'Check: ' + I.uncertain_fields.join(', ')) : null),
         it.id_ && it.id_.found !== false ? h('div', { class: 'row', style: 'gap:6px' }, field('name', 'Item', '46%'), field('description', 'Description / condition', '46%')) : null,
         it.cert ? h('div', { class: 'note' }, `${I.grader ? I.grader + ' ' : ''}cert ${it.cert}`, h('span', { style: 'color:#94A3B8' }, it.certSrc === 'barcode' ? ' · from the barcode' : ' · read off the label, check it')) : null,
@@ -349,6 +351,17 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
           !it.comp ? h('button', { class: 'btn small', onclick: () => getComps(it) }, 'Get comps') : null,
           h('button', { class: 'btn small', onclick: () => { it.gone = true; state.items = state.items.filter(x => x !== it); paint(); } }, 'Skip')) : null,
         (it.status === 'error' || it.status === 'none') ? h('div', { class: 'row', style: 'gap:6px' }, h('button', { class: 'btn small', onclick: () => { state.items = state.items.filter(x => x !== it); paint(); } }, 'Dismiss')) : null));
+  }
+  // Remove a wrong scan. Not added yet: it's dropped and never added. Already added: the add is undone
+  // (one taken off the matching row, or the new row deleted), then the card goes.
+  function removeCard(it) {
+    if (it.added) {
+      const ok = onUndo ? onUndo(it.addRes) : false;
+      if (!ok) { toast('Couldn\'t undo that one here. Fix or delete it in the table.'); return; }
+    }
+    it.gone = true; state.items = state.items.filter(x => x !== it);
+    if (state.lastAdded && state.lastAdded.photo === it.id) state.lastAdded = null;
+    paint();
   }
   const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'link'; } };
   function paint() {

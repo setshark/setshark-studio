@@ -11,6 +11,41 @@ export const CATEGORIES = ['Coins', 'Bullion', 'Currency', 'Cards', 'Other'];
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+/* ---------- "is this the same item?" ----------
+   The scanner words the same thing differently each time ("Adalbert Geiger 5g silver bar" / "5g Adalbert Geiger silver bar"),
+   so rows match on meaning, not exact text: the words mostly overlap, and the details that make items different must agree.
+   Must agree exactly: years (with mint mark), grades (MS65, PF70), grader, finish/condition words.
+   Weights, purity and other numbers: one item's numbers must all appear in the other's (one may leave purity out). */
+const STOP = new Set(['a', 'an', 'the', 'of', 'and', 'in', 'with', 'for', 'on', 'fine', 'silver', 'gold', 'coin', 'bar', 'round', 'original', 'sealed', 'capsule', 'card', 'assay', 'germany', 'usa', 'us', 'united', 'states', 'mint', 'piece']);
+const STRICT_WORDS = new Set(['proof', 'pf', 'pr', 'bu', 'unc', 'uncirculated', 'burnished', 'reverse', 'colorized', 'colourized', 'gilded', 'antique', 'enamel', 'raw', 'pcgs', 'ngc', 'anacs', 'icg', 'cacg', 'psa', 'bgs', 'cgc', 'sgc', 'ms', 'dmpl', 'pl', 'cameo', 'dcam', 'ucam', 'poor', 'fair', 'good', 'circulated', 'cull', 'damaged', 'cleaned', 'replica', 'copy', 'sealed-box', 'box', 'pack', 'single']);
+export function itemTokens(name, desc) {
+  let t = (String(name || '') + ' ' + String(desc || '')).toLowerCase()
+    .replace(/[\u2018\u2019']/g, '')
+    .replace(/\b(\d{4})\s*-\s*([a-z]{1,2})\b/g, '$1$2').replace(/\b(1[6-9]\d{2}|20\d{2})\s+(cc|d|s|p|w|o)\b/g, '$1$2')   // 1921-D, 1921 D -> 1921d
+    .replace(/\b(grams?|gr)\b/g, 'g').replace(/\b(ounces?|ozt|troy)\b/g, m => (m === 'troy' ? '' : 'oz'))
+    .replace(/(\d)(g|oz|kg)\b/g, '$1 $2')                               // 5g -> 5 g
+    .replace(/\b(ms|pf|pr|sp|au|xf|ef|vf|f|vg|g)\s+(\d{1,2})\b/g, '$1$2')   // MS 65 -> ms65
+    .replace(/\.(\d{3,4})\b/g, '$1')                                     // .999 -> 999
+    .replace(/[^a-z0-9/ ]+/g, ' ');
+  return t.split(/\s+/).filter(w => w && !STOP.has(w));
+}
+const isYear = w => /^(1[6-9]|20)\d{2}[a-z]{0,2}$/.test(w);
+const isGrade = w => /^(ms|pf|pr|sp|au|xf|ef|vf|vg)\d{1,2}$/.test(w);
+export function sameItem(a, b) {
+  const A = itemTokens(a.name, a.desc), B = itemTokens(b.name, b.desc);
+  if (!A.length || !B.length) return false;
+  const strict = L => [...new Set(L.filter(w => isYear(w) || isGrade(w) || STRICT_WORDS.has(w)))].sort().join(' ');
+  if (strict(A) !== strict(B)) return false;
+  const nums = L => new Set(L.filter(w => /\d/.test(w) && !isYear(w) && !isGrade(w)));
+  const nA = nums(A), nB = nums(B);
+  const sub = (x, y) => [...x].every(v => y.has(v));
+  if (!(sub(nA, nB) || sub(nB, nA))) return false;
+  const amounts = x => [...x].filter(v => !/^9{3,4}$/.test(v));            // weights, denominations (purity left out)
+  if ((amounts(nA).length === 0) !== (amounts(nB).length === 0)) return false;     // a weight on one side only
+  const jac = (x, y) => { const a = new Set(x), b = new Set(y); const i = [...a].filter(w => b.has(w)).length; return i / (new Set([...a, ...b]).size || 1); };
+  // The names must mostly agree (Mercury dime ≠ Roosevelt dime), and everything together must overlap well.
+  return jac(itemTokens(a.name, ''), itemTokens(b.name, '')) >= 0.5 && jac(A, B) >= 0.55;
+}
 export const keyOf = (name, desc) => ((name || '') + '|' + (desc || '')).toLowerCase().replace(/\s+/g, ' ').trim();
 
 export function emptyInv() { return { items: {}, order: [] }; }
@@ -56,7 +91,8 @@ export function invTotals(inv, st) {
 // Add a scanned (or typed) item: same name + description adds to that item's quantity.
 export function addToInv(inv, d) {
   const k = keyOf(d.name, d.desc);
-  const hit = inv.order.map(id => inv.items[id]).find(it => keyOf(it.name, it.desc) === k && k !== '|');
+  const all = inv.order.map(id => inv.items[id]).filter(Boolean);
+  const hit = all.find(it => keyOf(it.name, it.desc) === k && k !== '|') || (d.fuzzy !== false && k !== '|' ? all.find(it => it.name && sameItem(it, d)) : null);
   if (hit) {
     // Same slab again (its cert is already on this row): never count it twice.
     if (d.cert && (hit.certs || []).includes(String(d.cert).toUpperCase())) return { item: hit, merged: true, repeat: true };

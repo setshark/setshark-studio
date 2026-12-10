@@ -1,8 +1,8 @@
 // SetShark Studio: Inventory page (stock table + auto-build a set). Uses the shared db from app.js.
-import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf } from './inventory.js?v=202612101121';
-import { pricing } from './app.js?v=202612101121';
-import { getPhoto } from './scan.js?v=202612101121';
-import { rollup } from './insights.js?v=202612101121';
+import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf } from './inventory.js?v=202612101136';
+import { pricing } from './app.js?v=202612101136';
+import { getPhoto } from './scan.js?v=202612101136';
+import { rollup } from './insights.js?v=202612101136';
 
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
@@ -90,7 +90,7 @@ export function invPage(ctx) {
     e.preventDefault();
     const rows = ctx.rowsFromTable(ctx.parseTable(text));
     if (!rows.length) { toast('Nothing to paste.'); return; }
-    rows.forEach(r => addToInv(inv, { name: r.name, desc: r.desc, qty: i0(r.qty) || 1, cost: r.cost, val: r.val }));
+    rows.forEach(r => addToInv(inv, { name: r.name, desc: r.desc, qty: i0(r.qty) || 1, cost: r.cost, val: r.val, fuzzy: false }));
     persist(true); ctx.render(); toast(`Added ${rows.length} rows to inventory.`);
   });
 
@@ -123,7 +123,7 @@ export function invPage(ctx) {
     h('button', { class: 'btn', onclick: () => ctx.pickFile('.csv,.tsv,.txt', text => {
       const rows = ctx.rowsFromTable(ctx.parseTable(text));
       if (!rows.length) { toast('Nothing to import in that file.'); return; }
-      rows.forEach(r => addToInv(inv, { name: r.name, desc: r.desc, qty: i0(r.qty) || 1, cost: r.cost, val: r.val }));
+      rows.forEach(r => addToInv(inv, { name: r.name, desc: r.desc, qty: i0(r.qty) || 1, cost: r.cost, val: r.val, fuzzy: false }));
       persist(true); ctx.render(); toast(`Imported ${rows.length} rows (matching items added to their quantity).`);
     }) }, 'Import CSV'),
     h('button', { class: 'btn', onclick: () => {
