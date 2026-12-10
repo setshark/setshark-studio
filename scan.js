@@ -1,4 +1,4 @@
-import { sameItem } from './inventory.js?v=202612101227';
+import { sameItem, certFromBarcode, certKey } from './inventory.js?v=202612101248';
 // SetShark Studio: camera scanner. Place an item in frame; when the picture holds still and differs
 // from the empty table (and from the last item), it captures, identifies it, finds sold comps and adds a row.
 // The api object is supplied by index.html (Firebase callables); this file makes no network calls itself.
@@ -276,7 +276,7 @@ export function mountScan(host, { api, onAdd, onUndo, onRecomp, knownComp, toast
   function capture(how) {
     if (!video.videoWidth) { if (how === 'manual') say('Start the camera first, or upload photos.'); return; }
     const g = tiny(), now = performance.now();
-    if (state.lastCapG && now - state.lastCapAt < 4000 && diff(g, state.lastCapG) < 0.18) { if (how === 'manual') say('Already captured this one.'); return; }
+    if (state.lastCapG && now - state.lastCapAt < 4000 && diff(g, state.lastCapG) < 0.05) { if (how === 'manual') say('Already captured this one.'); return; }
     state.lastCapG = g; state.lastCapAt = now;
     if (how === 'manual' && state.watcher.mark) state.watcher.mark(g, now);
     const fresh = state.sawEmpty !== false; state.sawEmpty = false;
@@ -304,7 +304,10 @@ export function mountScan(host, { api, onAdd, onUndo, onRecomp, knownComp, toast
         it.status = 'none'; it.err = (it.id_ && it.id_.notes) || 'No item found in that photo.'; paint(); return; }
       // Cert number: barcode first, then the printed number. Kept apart from the description so identical slabs share a row.
       const bc = await barcode;
-      it.cert = bc || normCert(it.id_.cert_number); it.certSrc = bc ? 'barcode' : 'label';
+      const bcCert = bc ? certFromBarcode(bc) : '', lc = normCert(it.id_.cert_number);
+      it.cert = bcCert || lc; it.certSrc = bcCert ? 'barcode' : 'label';
+      // Barcode and printed number disagree: show both; the printed one is used when the barcode one is already taken.
+      if (bcCert && lc && certKey(bcCert) !== certKey(lc)) it.certOther = lc;
       if (it.id_.description) it.id_.description = stripCert(it.id_.description);
       // Auto-capture, the table never cleared, and it's the same item as the last auto capture: the item was nudged, not swapped.
       if (how === 'auto' && !fresh && !it.cert && state.lastAuto && sameItem({ name: state.lastAuto.name, desc: state.lastAuto.description }, { name: it.id_.name, desc: it.id_.description })) {
@@ -312,8 +315,11 @@ export function mountScan(host, { api, onAdd, onUndo, onRecomp, knownComp, toast
       }
       if (how === 'auto') state.lastAuto = { name: it.id_.name, description: it.id_.description };
       if (it.cert) {
-        const twin = state.items.find(o => o !== it && o.cert === it.cert && !o.gone && o.status !== 'dup');
-        const where = twin ? (twin.added ? 'the sheet (scanned a moment ago)' : 'this scan list (scanned a moment ago)') : findCert && findCert(it.cert);
+        const twin = state.items.find(o => o !== it && o.cert && certKey(o.cert) === certKey(it.cert) && !o.gone && o.status !== 'dup');
+        let where = twin ? (twin.added ? 'the sheet (scanned a moment ago)' : 'this scan list (scanned a moment ago)') : findCert && findCert(it.cert);
+        if (where && it.certOther && !(findCert && findCert(it.certOther)) && !state.items.some(o => o !== it && o.cert && certKey(o.cert) === certKey(it.certOther))) {
+          const was = it.cert; it.cert = it.certOther; it.certOther = was; it.certSrc = 'label (the barcode read a number already scanned)'; where = '';
+        }
         if (where) { it.status = 'dup'; it.dup = where; paint(); return; }   // stop before paying for comps
       }
       const key = compKey(it.id_);
@@ -372,8 +378,11 @@ export function mountScan(host, { api, onAdd, onUndo, onRecomp, knownComp, toast
           h('b', { style: 'font-size:12px;color:' + (it.status === 'error' || it.status === 'none' ? '#9B1C1C' : '#0E7C70') }, statusTxt), conf ? h('span', { class: 'note' }, conf) : null,
           (I.uncertain_fields && I.uncertain_fields.length) ? h('span', { class: 'note', style: 'color:#7C4A03' }, 'Check: ' + I.uncertain_fields.join(', ')) : null),
         it.id_ && it.id_.found !== false ? h('div', { class: 'row', style: 'gap:6px' }, field('name', 'Item', '46%'), field('description', 'Description / condition', '46%')) : null,
-        it.cert ? h('div', { class: 'note' }, `${I.grader ? I.grader + ' ' : ''}cert ${it.cert}`, h('span', { style: 'color:#94A3B8' }, it.certSrc === 'barcode' ? ' · from the barcode' : ' · read off the label, check it')) : null,
-        it.status === 'dup' ? h('div', { class: 'chk warn', style: 'padding:5px 8px' }, `This slab is already in ${it.dup}. Not added again.`) : null,
+        it.cert ? h('div', { class: 'note', style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap' }, `${I.grader ? I.grader + ' ' : ''}cert`,
+          it.added ? h('b', {}, it.cert) : h('input', { class: 'txt', value: it.cert, 'aria-label': 'Cert number', style: 'width:130px;padding:3px 6px;font-size:12.5px', onchange: e => { it.cert = normCert(e.target.value) || e.target.value.trim(); it.certSrc = 'typed'; if (it.status === 'dup' && !(findCert && findCert(it.cert))) { it.status = 'ready'; it.forceAdd = true; } paint(); } }),
+          h('span', { style: 'color:#94A3B8' }, it.certSrc === 'barcode' ? 'from the barcode' : it.certSrc === 'typed' ? 'typed' : it.certSrc === 'label' ? 'read off the label, check it' : it.certSrc),
+          it.certOther ? h('span', { style: 'color:#7C4A03' }, `other reading: ${it.certOther}`) : null) : null,
+        it.status === 'dup' ? h('div', { class: 'chk warn', style: 'padding:5px 8px' }, `This cert is already in ${it.dup}. Not added again. If this is a different slab, fix the cert number above or press It's a different slab.`) : null,
         it.status === 'dup' ? h('div', { class: 'row', style: 'gap:6px' },
           h('button', { class: 'btn small', title: 'Use if the number was misread and this is a different slab', onclick: () => { it.status = 'ready'; it.forceAdd = true; paint(); } }, 'It\'s a different slab'),
           h('button', { class: 'btn small', onclick: () => { state.items = state.items.filter(x => x !== it); paint(); } }, 'Dismiss')) : null,

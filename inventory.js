@@ -10,6 +10,15 @@
 export const CATEGORIES = ['Coins', 'Bullion', 'Currency', 'Cards', 'Collectibles', 'Other'];
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
+/* ---------- slab cert numbers ----------
+   NGC's label barcode is 12 digits: the 7+3 digit cert (8386676-500) followed by 2 more digits, so a barcode
+   and the printed number are compared on the cert part. certKey gives one form for comparing. */
+export function certFromBarcode(b) {
+  const d = String(b || '').replace(/\D/g, '');
+  return /^\d{12}$/.test(d) ? `${d.slice(0, 7)}-${d.slice(7, 10)}` : String(b || '').toUpperCase();
+}
+export const certKey = c => { const t = String(c || '').toUpperCase().replace(/[^0-9A-Z]/g, ''); return /^\d{12}$/.test(t) ? t.slice(0, 10) : t; };
+export const hasCert = (list, c) => { const k = certKey(c); return !!k && (list || []).some(x => certKey(x) === k); };
 /* ---------- units that hold pieces (a roll of 50 wheat cents) ----------
    item.per = pieces in one unit (blank/1 = the item is the piece). item.unit = what one unit is called ("roll").
    item.piece = what one piece is called in sets ("Wheat cent"). Inventory counts units (rolls, may become 2.6 after
@@ -125,7 +134,7 @@ export function addToInv(inv, d) {
   const hit = all.find(it => keyOf(it.name, it.desc) === k && k !== '|') || (d.fuzzy !== false && k !== '|' ? all.find(it => it.name && sameItem(it, d)) : null);
   if (hit) {
     // Same slab again (its cert is already on this row): never count it twice.
-    if (d.cert && (hit.certs || []).includes(String(d.cert).toUpperCase())) return { item: hit, merged: true, repeat: true };
+    if (d.cert && hasCert(hit.certs, d.cert)) return { item: hit, merged: true, repeat: true };
     const add = qtyU(d.qty) || 1, had = qtyU(hit.qty);
     if (d.cost !== '' && d.cost !== undefined && d.cost !== null) {
       // Average the cost over everything received, so true-cost purchases blend in correctly.

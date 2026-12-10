@@ -1,13 +1,13 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612101227';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu } from './inventory.js?v=202612101227';
-import { ebayComp } from './ebay.js?v=202612101227';
-import { invPage } from './invpage.js?v=202612101227';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101227';
-import { emptyBuys, importWins } from './purchases.js?v=202612101227';
-import { insightsPage } from './insights.js?v=202612101227';
+import { mountScan } from './scan.js?v=202612101248';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert } from './inventory.js?v=202612101248';
+import { ebayComp } from './ebay.js?v=202612101248';
+import { invPage } from './invpage.js?v=202612101248';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101248';
+import { emptyBuys, importWins } from './purchases.js?v=202612101248';
+import { insightsPage } from './insights.js?v=202612101248';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -416,9 +416,9 @@ export function start(root, opts = {}) {
   function findCert(cert) {
     const c = String(cert || '').toUpperCase();
     if (!c) return '';
-    for (const id of db.inv.order) { const it = db.inv.items[id]; if ((it.certs || []).includes(c)) return `inventory (${it.name || 'item'})`; }
-    for (const id of db.order) { const st = db.sets[id]; if (!st) continue; for (const r of st.rows) if ((r.certs || []).includes(c) && !r.invId) return `set "${st.name}" (${r.name || 'row'})`; }
-    for (const id of db.buys.order) { const o = db.buys.orders[id]; for (const it of o.items) if (it.cert === c && it.received && !it.invItemId) return `orders (${o.show || 'order'}: ${it.title})`; }
+    for (const id of db.inv.order) { const it = db.inv.items[id]; if (hasCert(it.certs, c)) return `inventory (${it.name || 'item'})`; }
+    for (const id of db.order) { const st = db.sets[id]; if (!st) continue; for (const r of st.rows) if (hasCert(r.certs, c) && !r.invId) return `set "${st.name}" (${r.name || 'row'})`; }
+    for (const id of db.buys.order) { const o = db.buys.orders[id]; for (const it of o.items) if (it.cert && certKey(it.cert) === certKey(c) && it.received && !it.invItemId) return `orders (${o.show || 'order'}: ${it.title})`; }
     return '';
   }
   function addScannedInv(d) {
@@ -443,7 +443,7 @@ export function start(root, opts = {}) {
   // Undo one scanned add (the Scanned list's "Undo add"). Returns true when done.
   function undoScanned(res) {
     if (!res || res.repeat) return !!res;
-    const dropCert = o => { if (res.cert && o.certs) o.certs = o.certs.filter(c => c !== String(res.cert).toUpperCase() && c !== res.cert); };
+    const dropCert = o => { if (res.cert && o.certs) o.certs = o.certs.filter(c => certKey(c) !== certKey(res.cert)); };
     if (res.kind === 'inv') {
       const it = db.inv.items[res.id]; if (!it) return true;
       if (res.merged) { it.qty = Math.max(0, (parseInt(it.qty, 10) || 0) - 1); dropCert(it); it.updated = Date.now(); toast(`Took one ${it.name} back out: now ${it.qty}.`); }
