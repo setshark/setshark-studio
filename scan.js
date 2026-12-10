@@ -109,30 +109,42 @@ const stripCert = d => String(d || '').replace(/\s*[(,;]?\s*cert(ificate)?\s*(no
 
 export function mountScan(host, { api, onAdd, toast, h, findCert }) {
   const state = { stream: null, timer: null, watcher: makeWatcher(), items: [], auto: true, autoAdd: localStorage.getItem('ssStudio.autoAdd') !== '0', devices: [], deviceId: localStorage.getItem('ssStudio.cam') || '', compMode: localStorage.getItem('ssStudio.compMode') || 'auto', lastAdded: null };
-  // The whole camera picture is shown (contain), whatever its shape (an OBS virtual camera on a 9:16 canvas is tall).
-  // Zoom crops to the centre, in the preview and in what's captured, so a small item can fill the frame.
-  const video = h('video', { playsinline: true, muted: true, autoplay: true, style: 'width:100%;height:100%;display:block;transform-origin:50% 50%' });
-  // Frame shape: slabs and cards are tall, so 4:5 by default; 9:16 for very tall items; Full = the whole camera picture.
+  // The whole camera picture is always shown at its own shape, never cropped to fill a box (that made it look ~2x zoomed).
+  // The frame shape is a guide drawn on top; only what's inside the guide is sent, at the camera's full resolution.
+  const video = h('video', { playsinline: true, muted: true, autoplay: true, style: 'width:100%;height:100%;display:block;object-fit:fill;transform-origin:50% 50%' });
   const FRAMES = { '4:5': 4 / 5, '9:16': 9 / 16, full: 0 };
   let frame = FRAMES[localStorage.getItem('ssStudio.frame')] !== undefined ? localStorage.getItem('ssStudio.frame') : '4:5';
-  const vwrap = h('div', { style: 'overflow:hidden;border-radius:10px;background:#0F1B33;margin:0 auto;max-width:100%' }, video);
-  const applyFrame = () => {
+  const guide = h('div', { style: 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:2px dashed rgba(255,255,255,.9);border-radius:8px;box-shadow:0 0 0 9999px rgba(15,27,51,.45);pointer-events:none' });
+  const resEl = h('span', { class: 'note', style: 'margin-left:auto' });
+  const vwrap = h('div', { style: 'position:relative;overflow:hidden;border-radius:10px;background:#0F1B33;margin:0 auto' }, video, guide);
+  let gfx = 1, gfy = 1;   // the guide's share of the visible picture, used to crop the capture to match
+  const layout = () => {
+    const vw = video.videoWidth || 16, vh = video.videoHeight || 9, ar = vw / vh;
+    const avail = (vwrap.parentElement && vwrap.parentElement.clientWidth) || 640;
+    let H = Math.min(window.innerHeight * 0.74, 720), W = H * ar;
+    if (W > avail) { W = avail; H = W / ar; }
+    vwrap.style.width = Math.round(W) + 'px'; vwrap.style.height = Math.round(H) + 'px';
     const a = FRAMES[frame];
-    if (a) { vwrap.style.aspectRatio = String(a); vwrap.style.height = 'min(74vh,720px)'; vwrap.style.width = 'auto'; video.style.objectFit = 'cover'; }
-    else { vwrap.style.aspectRatio = ''; vwrap.style.height = 'min(60vh,560px)'; vwrap.style.width = '100%'; video.style.objectFit = 'contain'; }
+    if (!a) { guide.style.display = 'none'; gfx = gfy = 1; return; }
+    let gh = H * 0.94, gw = gh * a;
+    if (gw > W * 0.94) { gw = W * 0.94; gh = gw / a; }
+    guide.style.display = ''; guide.style.width = Math.round(gw) + 'px'; guide.style.height = Math.round(gh) + 'px';
+    gfx = gw / W; gfy = gh / H;
   };
-  const frameSel = h('select', { class: 'txt', 'aria-label': 'Frame shape', onchange: e => { frame = e.target.value; localStorage.setItem('ssStudio.frame', frame); applyFrame(); } },
-    ...[['4:5', 'Frame 4:5 (slabs, cards)'], ['9:16', 'Frame 9:16 (tall)'], ['full', 'Full camera picture']].map(([v, l]) => h('option', { value: v, selected: v === frame ? true : null }, l)));
-  let zoom = Math.min(4, Math.max(1, parseFloat(localStorage.getItem('ssStudio.zoom')) || 1));
+  const applyFrame = layout;
+  window.addEventListener('resize', layout);
+  video.addEventListener('loadedmetadata', () => { layout(); resEl.textContent = `Camera ${video.videoWidth}×${video.videoHeight}`; });
+  const frameSel = h('select', { class: 'txt', 'aria-label': 'Frame guide', onchange: e => { frame = e.target.value; localStorage.setItem('ssStudio.frame', frame); applyFrame(); state.watcher && state.watcher.reset && state.watcher.reset(); } },
+    ...[['4:5', 'Guide 4:5 (slabs, cards)'], ['9:16', 'Guide 9:16 (tall)'], ['full', 'No guide, whole picture']].map(([v, l]) => h('option', { value: v, selected: v === frame ? true : null }, l)));
+  // Zoom is digital (it enlarges camera pixels), so it starts at 1x; earlier saved zoom levels are not carried over.
+  let zoom = Math.min(4, Math.max(1, parseFloat(localStorage.getItem('ssStudio.zoom2')) || 1));
   const zoomVal = h('b', {}, zoom.toFixed(1) + '×');
   const applyZoom = () => { video.style.transform = zoom > 1 ? `scale(${zoom})` : ''; zoomVal.textContent = zoom.toFixed(1) + '×'; };
   const zoomIn = h('label', { class: 'lab', style: 'flex:1;min-width:180px' }, 'Zoom',
-    h('input', { type: 'range', min: 1, max: 4, step: 0.1, value: zoom, style: 'flex:1', 'aria-label': 'Zoom', oninput: e => { zoom = +e.target.value; localStorage.setItem('ssStudio.zoom', String(zoom)); applyZoom(); state.watcher && state.watcher.reset && state.watcher.reset(); } }), zoomVal);
-  // Centre crop of the camera frame for the current zoom: [sx, sy, sw, sh].
+    h('input', { type: 'range', min: 1, max: 4, step: 0.1, value: zoom, style: 'flex:1', 'aria-label': 'Zoom', oninput: e => { zoom = +e.target.value; localStorage.setItem('ssStudio.zoom2', String(zoom)); applyZoom(); state.watcher && state.watcher.reset && state.watcher.reset(); } }), zoomVal);
+  // The part of the camera picture inside the guide: [sx, sy, sw, sh] in camera pixels.
   const cropOf = (w, hh) => {
-    let sw = w / zoom, sh = hh / zoom;
-    const a = FRAMES[frame];
-    if (a) { if (sw / sh > a) sw = sh * a; else sh = sw / a; }   // centre crop to the frame shape, same as the preview's cover
+    const sw = (w / zoom) * gfx, sh = (hh / zoom) * gfy;
     return [(w - sw) / 2, (hh - sh) / 2, sw, sh];
   };
   const small = document.createElement('canvas'); small.width = SMALL_W; small.height = SMALL_H;
@@ -155,11 +167,11 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
     document.body.append(inp); inp.click();
   } }, 'Or upload photos');
 
-  applyZoom(); applyFrame();
+  applyZoom();
   host.replaceChildren(h('div', { class: 'card scangrid' },
     h('div', { style: 'display:flex;flex-direction:column;gap:8px' },
       h('h3', { style: 'margin:0' }, 'Scan items'),
-      vwrap, h('div', { class: 'row' }, frameSel, zoomIn), meter, statusEl,
+      vwrap, h('div', { class: 'row' }, frameSel, zoomIn, resEl), meter, statusEl,
       h('div', { class: 'row' }, startBtn, camSel),
       h('div', { class: 'row' }, capBtn, sameBtn, baseBtn, upload),
       h('div', { class: 'row' }, autoChk, addChk, compSel),
@@ -167,6 +179,7 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
     h('div', { style: 'display:flex;flex-direction:column;gap:8px;min-width:0' },
       h('div', { class: 'row' }, h('h3', { style: 'margin:0;flex:1' }, 'Scanned'), h('button', { class: 'btn small', onclick: () => { state.items = state.items.filter(i => !i.added && !i.gone); paint(); } }, 'Clear added')),
       tray)));
+  requestAnimationFrame(layout);
 
   function say(m) { statusEl.textContent = m; }
   function tiny() {
@@ -228,7 +241,7 @@ export function mountScan(host, { api, onAdd, toast, h, findCert }) {
   }
   function capture(how) {
     if (!video.videoWidth) { if (how === 'manual') say('Start the camera first, or upload photos.'); return; }
-    process(frameToJpeg(video, 1600, 0.88), frameToJpeg(video, 260, 0.7));
+    process(frameToJpeg(video, 2000, 0.9), frameToJpeg(video, 260, 0.7));
   }
   function fromFile(f) {
     return new Promise(res => {
