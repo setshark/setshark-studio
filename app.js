@@ -1,13 +1,13 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612101310';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert } from './inventory.js?v=202612101310';
-import { ebayComp } from './ebay.js?v=202612101310';
-import { invPage } from './invpage.js?v=202612101310';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101310';
-import { emptyBuys, importWins } from './purchases.js?v=202612101310';
-import { insightsPage } from './insights.js?v=202612101310';
+import { mountScan } from './scan.js?v=202612101323';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert } from './inventory.js?v=202612101323';
+import { ebayComp } from './ebay.js?v=202612101323';
+import { invPage } from './invpage.js?v=202612101323';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612101323';
+import { emptyBuys, importWins } from './purchases.js?v=202612101323';
+import { insightsPage } from './insights.js?v=202612101323';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -568,14 +568,33 @@ export function start(root, opts = {}) {
         h('label', { class: 'lab', style: 'margin-top:8px' }, h('input', { type: 'checkbox', checked: s.coinRules ? true : null, onchange: e => { s.coinRules = e.target.checked; persist(); recalc(); } }), 'Check against Whatnot\'s Coins & Money surprise-set rules')));
   }
 
+  // Sorting reorders the set's rows for real (row order is the order on Whatnot). Click a heading again to reverse.
+  // Empty rows stay at the bottom; Type sorts Chase, Hit, Floor.
+  function sortRows(s, key) {
+    const dir = s.sortBy === key && s.sortDir === 1 ? -1 : 1;
+    s.sortBy = key; s.sortDir = dir;
+    const full = s.rows.filter(filled), empty = s.rows.filter(r => !filled(r));
+    const v = r => key === 'exp' ? (r.env ? 2 : r.num ? 1 : 0) : key === 'type' ? TYPES.indexOf(r.type) : (key === 'name' || key === 'desc') ? String(r[key] || '').toLowerCase() : num(r[key]);
+    const tie = r => String(r.name || '').toLowerCase();
+    full.sort((a, b) => { const x = v(a), y = v(b); return (x > y ? 1 : x < y ? -1 : (tie(a) > tie(b) ? 1 : tie(a) < tie(b) ? -1 : 0)) * dir; });
+    s.rows = [...full, ...(empty.length ? empty : [blankRow()])];
+    persist(); render(); toast(`Sorted by ${({ name: 'item', desc: 'description', qty: 'qty', cost: 'cost', val: 'value', type: 'type', sold: 'sold', exp: 'export' })[key]}${dir < 0 ? ' (reversed)' : ''}. This is the order on Whatnot.`);
+  }
+  const sortTh = (s, label, key, cls) => h('th', { class: [cls || '', 'sortable', s.sortBy === key ? 'on' : ''].join(' ').trim(), title: 'Sort the set by ' + label.toLowerCase(), onclick: () => sortRows(s, key) },
+    label, s.sortBy === key ? (s.sortDir < 0 ? ' ▼' : ' ▲') : '');
+
   function compactSheet(s) {
     const tbody = h('tbody');
     s.rows.forEach((r, i) => tbody.append(sheetRow(s, r, i)));
     const head = h('thead', {},
       h('tr', { class: 'letters' }, h('th', { style: 'width:34px' }), h('th', { class: 'wn' }, 'A'), h('th', { class: 'wn' }, 'B'), h('th', { class: 'wn', style: 'width:62px' }, 'C'),
-        h('th', { class: 'div', style: 'width:78px' }, 'D'), h('th', { style: 'width:78px' }, 'E'), h('th', { style: 'width:88px' }, 'F'), h('th', { style: 'width:62px' }, 'G'), h('th', { style: 'width:92px' }, 'H'), h('th', { style: 'width:34px' })),
-      h('tr', { class: 'names' }, h('th'), h('th', { class: 'wn' }, 'Item'), h('th', { class: 'wn' }, 'Description / condition'), h('th', { class: 'wn' }, 'Qty'),
-        h('th', { class: 'div' }, 'Cost each'), h('th', {}, 'Value each'), h('th', {}, 'Type'), h('th', {}, 'Sold'), h('th', {}, 'Export as'), h('th')));
+        h('th', { class: 'div', style: 'width:78px' }, 'D'), h('th', { style: 'width:78px' }, 'E'), h('th', { style: 'width:88px' }, 'F'), h('th', { style: 'width:62px' }, 'G'), h('th', { style: 'width:92px' }, (() => {
+          // Number every row at once (turns envelopes off on those rows, same as the per-row # button).
+          const full = s.rows.filter(filled), all = full.length > 0 && full.every(r => r.num);
+          return h('label', { class: 'numall', title: 'Number every row on export' }, h('input', { type: 'checkbox', checked: all ? true : null, 'aria-label': 'Number all rows', onchange: e => { full.forEach(r => { r.num = e.target.checked; if (r.num) r.env = false; }); persist(); render(); } }), '# all');
+        })()), h('th', { style: 'width:34px' })),
+      h('tr', { class: 'names' }, h('th'), sortTh(s, 'Item', 'name', 'wn'), sortTh(s, 'Description / condition', 'desc', 'wn'), sortTh(s, 'Qty', 'qty', 'wn'),
+        sortTh(s, 'Cost each', 'cost', 'div'), sortTh(s, 'Value each', 'val'), sortTh(s, 'Type', 'type'), sortTh(s, 'Sold', 'sold'), sortTh(s, 'Export as', 'exp'), h('th')));
     const foot = h('tfoot', {}, h('tr', {},
       h('td'), h('td', {}, 'Totals'), h('td', { 'data-hitline': true, style: 'font-weight:400;color:#475569' }), h('td', { class: 'r', 'data-spots': true }),
       h('td', { class: 'r div', 'data-cost': true }), h('td', { class: 'r', 'data-val': true }), h('td'), h('td', { class: 'r', 'data-sold': true }), h('td'), h('td')));
