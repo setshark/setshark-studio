@@ -108,6 +108,26 @@ export function stock(inv, sets) {
       if (!s.done) { st.inSets += q - sold; if (q - sold > 0 && !st.sets.includes(s.name)) st.sets.push(s.name); }
     }
   }
+  // A set row with a bigger qty than its linked inventory line (same coin split over several lines, e.g. one
+  // line per slab) takes the extra from the other lines of the same item: same name/grade/weight, same pieces per unit.
+  const cap = id => Math.round(qtyU(inv.items[id].qty) * out[id].per);
+  const spare = id => cap(id) - out[id].sold - out[id].inSets;
+  for (const id of inv.order) {
+    let over = -spare(id);
+    if (over <= 0 || !inv.items[id]) continue;
+    const it = inv.items[id];
+    const twins = inv.order.filter(o => o !== id && inv.items[o] && !inv.items[o].noSets && out[o].per === out[id].per
+      && spare(o) > 0 && (keyOf(inv.items[o].name, inv.items[o].desc) === keyOf(it.name, it.desc) || sameItem(inv.items[o], it)));
+    for (const o of twins) {
+      if (over <= 0) break;
+      const st = out[id], tw = out[o];
+      const m = Math.min(over, spare(o));
+      const mi = Math.min(m, st.inSets), ms = m - mi;           // move promised pieces first, then sold ones
+      st.inSets -= mi; tw.inSets += mi; st.sold -= ms; tw.sold += ms; over -= m;
+      for (const nm of st.sets) if (!tw.sets.includes(nm)) tw.sets.push(nm);
+      (st.sharedWith = st.sharedWith || []).push(o); (tw.sharedWith = tw.sharedWith || []).push(id);
+    }
+  }
   for (const id of inv.order) {
     const it = inv.items[id], st = out[id];
     st.onHand = Math.round(qtyU(it.qty) * st.per) - st.sold;
