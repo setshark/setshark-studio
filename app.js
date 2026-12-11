@@ -1,15 +1,15 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612110959';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X } from './inventory.js?v=202612110959';
-import { ebayComp } from './ebay.js?v=202612110959';
-import { setMetal, fmtOz } from './metal.js?v=202612110959';
-import { resizableColumns } from './cols.js?v=202612110959';
-import { invPage } from './invpage.js?v=202612110959';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612110959';
-import { emptyBuys, importWins } from './purchases.js?v=202612110959';
-import { insightsPage } from './insights.js?v=202612110959';
+import { mountScan } from './scan.js?v=202612111006';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X } from './inventory.js?v=202612111006';
+import { ebayComp } from './ebay.js?v=202612111006';
+import { setMetal, fmtOz } from './metal.js?v=202612111006';
+import { resizableColumns } from './cols.js?v=202612111006';
+import { invPage } from './invpage.js?v=202612111006';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612111006';
+import { emptyBuys, importWins } from './purchases.js?v=202612111006';
+import { insightsPage } from './insights.js?v=202612111006';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -146,6 +146,9 @@ export function pricing(set) {
   return { t, keep, sold, recover, be, target, at, ok };
 }
 
+// A slab: names a grading company, or carries a Sheldon grade like MS65 / PF70 / PR69DCAM / AU58 (and isn't marked raw).
+export const isSlab = r => { const t = ' ' + (r.name || '') + ' ' + (r.desc || '') + ' ';
+  return !/\braw\b|\bungraded\b/i.test(t) && (/\b(pcgs|ngc|anacs|icg|cacg|cac|segs|pci|iccs|pmg|ccg)\b/i.test(t) || /\b(ms|pf|pr|sp|au)\s?-?\s?([1-6]\d|70)(\+|[a-z]*\b)/i.test(t)); };
 const RX = {
   grader: /\b(pcgs|ngc|anacs|icg|cac|segs|pmg)\b/i,
   grade: /\b(ms|pf|pr|sp|au|xf|ef|vf|vg|f|g|ag|fr|po)\s?-?\s?\d{1,2}\b|\b\d{2}\s?(dcam|ucam|cam|rd|rb|bn|fs)?\b/i,
@@ -912,7 +915,10 @@ export function start(root, opts = {}) {
         kv('Spots', String(t.spots)), kv('Hits / chases', `${t.hits} / ${t.chases}`), kv('Hit odds', t.hits ? '1 in ' + (t.spots / t.hits).toFixed(1).replace(/\.0$/, '') : '—'),
         kv('Cost', money0(t.cost)), kv('Cost per spot', t.spots ? money(t.cost / t.spots) : '—'),
         kv('Value', money0(t.val)), kv('Value per spot (private)', t.spots ? money(t.val / t.spots) : '—'),
-        kv('Rows in Whatnot', String(exp.length)));
+        kv('Rows in Whatnot', String(exp.length)),
+        (() => { const sl = s.rows.filter(r => filled(r) && isSlab(r)); const n = sl.reduce((a, r) => a + int(r.qty), 0), left = sl.reduce((a, r) => a + Math.max(0, int(r.qty) - int(r.sold)), 0);
+          return h('div', { class: 'kv', title: n ? 'Rows with a grader (PCGS, NGC, ICG…) or a grade like MS65:\n' + sl.map(r => `${int(r.qty)} × ${r.name}`).join('\n') : 'Counts rows that name a grader (PCGS, NGC, ICG…) or a grade like MS65.' },
+            h('span', {}, 'Slabs'), h('b', {}, n ? `${n}${left !== n ? ` (${left} left)` : ''} · ${t.spots ? Math.round(n / t.spots * 100) : 0}% of spots` : '0')); })());
     }
     const mt = q('[data-metal]');
     if (mt) {
