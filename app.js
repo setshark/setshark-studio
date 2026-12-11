@@ -1,14 +1,15 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612110955';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X } from './inventory.js?v=202612110955';
-import { ebayComp } from './ebay.js?v=202612110955';
-import { resizableColumns } from './cols.js?v=202612110955';
-import { invPage } from './invpage.js?v=202612110955';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612110955';
-import { emptyBuys, importWins } from './purchases.js?v=202612110955';
-import { insightsPage } from './insights.js?v=202612110955';
+import { mountScan } from './scan.js?v=202612110959';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X } from './inventory.js?v=202612110959';
+import { ebayComp } from './ebay.js?v=202612110959';
+import { setMetal, fmtOz } from './metal.js?v=202612110959';
+import { resizableColumns } from './cols.js?v=202612110959';
+import { invPage } from './invpage.js?v=202612110959';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612110959';
+import { emptyBuys, importWins } from './purchases.js?v=202612110959';
+import { insightsPage } from './insights.js?v=202612110959';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -824,6 +825,18 @@ export function start(root, opts = {}) {
       h('div', { class: 'card' },
         h('h3', {}, 'Set at a glance'),
         h('div', { 'data-glance': true })),
+      h('div', { class: 'card' },
+        h('div', { class: 'row' }, h('h3', { style: 'margin:0;flex:1' }, 'Metal on the board'),
+          h('button', { class: 'btn small', title: 'Copy a line for your show notes or title', onclick: async () => {
+            const M = setMetal(s.rows, r => r.invId ? db.inv.items[r.invId] : null);
+            const parts = ['gold', 'silver', 'platinum', 'palladium'].filter(k => M.tot[k]).map(k => `${fmtOz(M.tot[k])} of ${k}`);
+            if (!parts.length) { toast('No silver or gold found in this set\'s names.'); return; }
+            toast(await copyText(parts.join(' + ') + ' on the board') ? 'Copied.' : 'Couldn\'t copy. Try again.');
+          } }, 'Copy')),
+        h('div', { 'data-metal': true, style: 'margin-top:6px' }),
+        h('div', { class: 'row', style: 'margin-top:6px;gap:8px' },
+          h('label', { class: 'lab' }, 'Silver spot $', h('input', { class: 'txt', style: 'width:70px', inputmode: 'decimal', value: P.spotAg || '', onchange: e => { P.spotAg = e.target.value.trim(); savePrefs(P); recalc(); } })),
+          h('label', { class: 'lab' }, 'Gold spot $', h('input', { class: 'txt', style: 'width:80px', inputmode: 'decimal', value: P.spotAu || '', onchange: e => { P.spotAu = e.target.value.trim(); savePrefs(P); recalc(); } })))),
       h('div', { class: 'card', 'data-leftcard': true },
         h('h3', {}, 'Live show'),
         liveBlock(s),
@@ -900,6 +913,19 @@ export function start(root, opts = {}) {
         kv('Cost', money0(t.cost)), kv('Cost per spot', t.spots ? money(t.cost / t.spots) : '—'),
         kv('Value', money0(t.val)), kv('Value per spot (private)', t.spots ? money(t.val / t.spots) : '—'),
         kv('Rows in Whatnot', String(exp.length)));
+    }
+    const mt = q('[data-metal]');
+    if (mt) {
+      const M = setMetal(s.rows, r => r.invId ? db.inv.items[r.invId] : null);
+      const kv = (k, v) => h('div', { class: 'kv' }, h('span', {}, k), h('b', {}, v));
+      const keys = ['gold', 'silver', 'platinum', 'palladium'].filter(k => M.tot[k]);
+      const spot = { silver: num(P.spotAg), gold: num(P.spotAu) };
+      const melt = keys.reduce((a, k) => a + (spot[k] || 0) * (M.left[k] || 0), 0);
+      const anySold = keys.some(k => Math.abs((M.left[k] || 0) - M.tot[k]) > 1e-9);
+      mt.replaceChildren(...[...(keys.length ? keys.map(k => kv(k[0].toUpperCase() + k.slice(1), fmtOz(M.tot[k]) + (anySold ? ` (${fmtOz(M.left[k] || 0)} left)` : ''))) : [h('div', { class: 'note' }, 'No silver or gold found in the item names yet.')]),
+        melt ? kv('Melt' + (anySold ? ' left' : ''), money0(melt)) : null,
+        M.missing.length ? h('div', { class: 'note', title: M.missing.join('\n') }, `${M.missing.length} row${M.missing.length > 1 ? 's' : ''} name a metal but no weight: ${M.missing.slice(0, 3).join(', ')}${M.missing.length > 3 ? '…' : ''}. Add the weight to the name (e.g. "1 oz") or set it in the inventory item.`) : null,
+        h('div', { class: 'note' }, 'Troy oz of pure metal, read from item names (weights like "1 oz", "1/10 oz", "5 g", plus Morgans, Walkers, dimes and other 90% coins).')].filter(Boolean));
     }
     const l = q('[data-left]');
     if (l) {

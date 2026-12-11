@@ -1,4 +1,4 @@
-import { sameItem, certFromBarcode, certKey } from './inventory.js?v=202612110955';
+import { sameItem, certFromBarcode, certKey } from './inventory.js?v=202612110959';
 // SetShark Studio: camera scanner. Place an item in frame; when the picture holds still and differs
 // from the empty table (and from the last item), it captures, identifies it, finds sold comps and adds a row.
 // The api object is supplied by index.html (Firebase callables); this file makes no network calls itself.

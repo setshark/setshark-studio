@@ -1,10 +1,11 @@
 // SetShark Studio: Inventory page (stock table + auto-build a set). Uses the shared db from app.js.
-import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf, perOf, qtyU, fmtUnits, guessPer, pieceName, swapOptions, swapRow, swapMenu } from './inventory.js?v=202612110955';
-import { pricing } from './app.js?v=202612110955';
-import { getPhoto, openEbay } from './scan.js?v=202612110955';
-import { ebayQuery, soldUrl } from './ebay.js?v=202612110955';
-import { resizableColumns } from './cols.js?v=202612110955';
-import { rollup } from './insights.js?v=202612110955';
+import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf, perOf, qtyU, fmtUnits, guessPer, pieceName, swapOptions, swapRow, swapMenu } from './inventory.js?v=202612110959';
+import { pricing } from './app.js?v=202612110959';
+import { getPhoto, openEbay } from './scan.js?v=202612110959';
+import { ebayQuery, soldUrl } from './ebay.js?v=202612110959';
+import { resizableColumns } from './cols.js?v=202612110959';
+import { rollup } from './insights.js?v=202612110959';
+import { metalOf, fmtOz } from './metal.js?v=202612110959';
 
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
@@ -188,6 +189,15 @@ export function invPage(ctx) {
           h('label', { class: 'dfield' }, 'One is a', h('input', { class: 'txt', value: it.unit || '', placeholder: 'roll', 'aria-label': 'Unit name', oninput: e => set('unit', e.target.value.trim()) })),
           h('label', { class: 'dfield full' }, 'Each piece is called (in sets)', h('input', { class: 'txt', value: it.piece || '', placeholder: pieceName(it), 'aria-label': 'Piece name', oninput: e => set('piece', e.target.value) }))),
         perOf(it) > 1 ? h('div', { class: 'note' }, `${fmtUnits(it, st.onHandU)} on hand = ${st.onHand} pieces · each piece costs ${it.cost !== '' ? $2(n(it.cost) / perOf(it)) : '—'}, worth ${it.val !== '' ? $2(n(it.val) / perOf(it)) : '—'}`) : null),
+      (() => { const g = metalOf(it.name, it.desc, { metal: it.metal || '', ozt: it.ozt }), auto = metalOf(it.name, it.desc);
+        return h('div', { class: 'dpieces' },
+          h('b', {}, 'Metal content'),
+          h('div', { class: 'note' }, g.metal && g.ozt ? `${fmtOz(g.ozt)} of ${g.metal} per ${perOf(it) > 1 ? 'piece' : 'item'}` + (it.metal || (it.ozt !== undefined && it.ozt !== '') ? ' (set by you)' : ' (read from the name)') : g.metal ? `Looks like ${g.metal}, but there's no weight in the name. Set troy oz here.` : 'No silver or gold found in the name. Set it here if it has some.'),
+          h('div', { class: 'dgrid' },
+            h('label', { class: 'dfield' }, 'Metal', h('select', { class: 'txt', 'aria-label': 'Metal', onchange: e => { set('metal', e.target.value); paintDetail(); } },
+              ...[['', 'Auto' + (auto.metal ? ` (${auto.metal})` : '')], ['silver', 'Silver'], ['gold', 'Gold'], ['platinum', 'Platinum'], ['palladium', 'Palladium'], ['none', 'None']].map(([v, l]) => h('option', { value: v, selected: (it.metal || '') === v ? true : null }, l)))),
+            h('label', { class: 'dfield' }, `Troy oz per ${perOf(it) > 1 ? 'piece' : 'item'}`, h('input', { class: 'txt', inputmode: 'decimal', value: it.ozt ?? '', placeholder: auto.ozt ? String(+auto.ozt.toFixed(4)) : 'e.g. 1', 'aria-label': 'Troy oz per piece', onchange: e => { const v = e.target.value.trim(); set('ozt', v === '' || isNaN(+v) ? '' : +v); paintDetail(); } }))));
+      })(),
       (it.certs || []).length ? h('div', { class: 'note' }, 'Cert' + (it.certs.length > 1 ? 's: ' : ': ') + it.certs.join(', ')) : null,
       h('div', { class: 'note' }, `In sets: ${st.inSets || 0}${st.per > 1 ? ' pcs' : ''}${st.sets.length ? ' (' + st.sets.join(', ') + ')' : ''} · Free: ${st.free}${st.per > 1 ? ' pcs' : ''}${st.sold ? ` · Sold through sets: ${st.sold}` : ''}`),
       h('div', { class: 'dcomps' },
