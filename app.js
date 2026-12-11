@@ -1,14 +1,14 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612110924';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X } from './inventory.js?v=202612110924';
-import { ebayComp } from './ebay.js?v=202612110924';
-import { resizableColumns } from './cols.js?v=202612110924';
-import { invPage } from './invpage.js?v=202612110924';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612110924';
-import { emptyBuys, importWins } from './purchases.js?v=202612110924';
-import { insightsPage } from './insights.js?v=202612110924';
+import { mountScan } from './scan.js?v=202612110955';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X } from './inventory.js?v=202612110955';
+import { ebayComp } from './ebay.js?v=202612110955';
+import { resizableColumns } from './cols.js?v=202612110955';
+import { invPage } from './invpage.js?v=202612110955';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612110955';
+import { emptyBuys, importWins } from './purchases.js?v=202612110955';
+import { insightsPage } from './insights.js?v=202612110955';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -547,6 +547,33 @@ export function start(root, opts = {}) {
       const ok = await copyText(toTSV(rows, P.header));
       toast(ok ? `Copied ${rows.length} rows. Paste them into Whatnot's surprise set.` : 'Couldn\'t copy. Try again.');
     } }, 'Copy set for Whatnot');
+    // Copy item names for show notes: chases, hits + chases, or every row (row order, with numbers and qty).
+    const copyNamesBtn = h('button', { class: 'btn', title: 'Copy item names to paste into your show notes', onclick: e => {
+      document.querySelectorAll('.swapmenu').forEach(m => m.remove());
+      const nums = {};
+      for (const x of expand(s)) { const m = /#\s*0*(\d+)|No\. (\d+)/.exec(x.name); if (!m || !/numbered/.test(x.src)) continue; (nums[x.row] = nums[x.row] || []).push(+(m[1] || m[2])); }
+      const line = r => { const a = nums[r.id]; const q = Math.max(1, Math.round(num(r.qty)) || 1);
+        return (a ? '#' + (a.length > 1 ? `${Math.min(...a)}–${Math.max(...a)}` : a[0]) + ' ' : '') + String(r.name || '').trim() + (q > 1 && !(a && a.length > 1) ? ` ×${q}` : ''); };
+      const rows = s.rows.filter(r => String(r.name || '').trim());
+      const of = t => rows.filter(r => r.type === t).map(line);
+      const pick = async which => {
+        let text;
+        if (which === 'all') text = rows.map(line).join('\n');
+        else { const c = of('Chase'), hs = of('Hit'); text = which === 'chase' ? c.join('\n') : [c.length ? 'CHASES\n' + c.join('\n') : '', hs.length ? 'HITS\n' + hs.join('\n') : ''].filter(Boolean).join('\n\n'); }
+        if (!text) { toast(which === 'chase' ? 'No rows are tagged Chase.' : which === 'all' ? 'Add some items first.' : 'No rows are tagged Hit or Chase.'); return; }
+        const n = text.split('\n').filter(l => l && !/^(CHASES|HITS)$/.test(l)).length;
+        toast(await copyText(text) ? `Copied ${n} name${n > 1 ? 's' : ''}. Paste them into your show notes.` : 'Couldn\'t copy. Try again.');
+      };
+      const m = h('div', { class: 'swapmenu', role: 'menu', style: 'width:240px' },
+        h('div', { class: 'note', style: 'padding:4px 8px' }, 'Copy names for show notes:'),
+        ...[['chase', `Chases (${of('Chase').length})`], ['hitschases', `Hits and chases (${of('Hit').length + of('Chase').length})`], ['all', `Every item (${rows.length})`]]
+          .map(([k, l]) => h('button', { class: 'swapopt', role: 'menuitem', onclick: () => { m.remove(); pick(k); } }, l)));
+      const b = e.currentTarget.getBoundingClientRect();
+      m.style.top = (window.scrollY + b.bottom + 4) + 'px';
+      m.style.left = Math.max(8, Math.min(window.scrollX + b.left, window.innerWidth - 250)) + 'px';
+      document.body.append(m);
+      setTimeout(() => document.addEventListener('click', function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('click', off); } }), 0);
+    } }, 'Copy names ▾');
     const tools = h('div', { class: 'row' }, nameIn,
       scanButton(),
       h('button', { class: 'btn' + (invPick ? ' primary' : ''), onclick: () => { invPick = !invPick; render(); } }, invPick ? 'Close inventory' : 'Add from inventory'),
@@ -560,7 +587,7 @@ export function start(root, opts = {}) {
       h('span', { style: 'flex:1' }),
       h('label', { class: 'lab', title: 'Add an Item / Description / Quantity header line to the copy' },
         h('input', { type: 'checkbox', checked: P.header ? true : null, onchange: e => { P.header = e.target.checked; savePrefs(P); } }), 'Header row'),
-      copyBtn);
+      copyNamesBtn, copyBtn);
 
     const fmtSel = h('select', { class: 'txt', 'aria-label': 'Numbering format', onchange: e => { s.numFmt = e.target.value; persist(); recalc(); } },
       Object.entries(NUM_FORMATS).map(([k, v]) => h('option', { value: k, selected: s.numFmt === k ? true : null, text: v.label })));

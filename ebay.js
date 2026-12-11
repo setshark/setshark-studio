@@ -1,7 +1,7 @@
 // SetShark Studio: eBay sold prices, read through the Studio extension in the seller's own Chrome.
 // The extension fetches eBay's public "Sold items" search page (the same page you'd open yourself);
 // this file reads the listings, keeps the sales that are really this item, and averages the recent ones.
-import { itemTokens, yearKey } from './inventory.js?v=202612110924';
+import { itemTokens, yearKey } from './inventory.js?v=202612110955';
 
 const pending = new Map();
 let seq = 0;
