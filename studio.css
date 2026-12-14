@@ -245,3 +245,55 @@ tr.flash td{animation:rowflash 1.4s ease}
 .toastbtn{margin-left:10px;border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;border-radius:6px;padding:2px 10px;cursor:pointer;font:inherit}
 .toast.show:has(.toastbtn){pointer-events:auto}
 .numlbl{font-size:11.5px;font-weight:700;color:var(--tealTxt);margin-left:4px;white-space:nowrap}
+
+.showwrap{align-items:flex-start}
+.showlist{flex:0 0 280px;display:flex;flex-direction:column;gap:6px}
+.showpick{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border:1px solid #E2E8F0;background:#fff;border-radius:8px;padding:8px 10px;cursor:pointer}
+.showpick.on{border-color:#14B8A6;background:#ECFDF8}
+.tplrow{display:flex;align-items:center;gap:6px;font-size:13px}
+.showname{font-size:18px;font-weight:700;min-width:240px}
+table.showsets td{vertical-align:middle}
+table.showsets td .btn{margin-left:3px}
+.showtiles{grid-template-columns:repeat(5,minmax(0,1fr))}
+
+table.showsets{width:100%;border-collapse:collapse;font-size:13.5px}
+table.showsets th{text-align:left;font-size:11.5px;color:var(--sub);font-weight:600;padding:6px 6px;border-bottom:1px solid var(--line);background:#F6F9FC}
+table.showsets th.r,table.showsets td.r{text-align:right}
+table.showsets td{padding:6px;border-bottom:1px solid #EEF2F7}
+table.showsets td input[aria-label="Set name"]{font-weight:600}
+.dupgrp{display:inline-flex;align-items:center;gap:2px;margin-left:3px}
+.dupgrp .btn{margin-left:0}
+.showchip{border-color:#14B8A6;color:var(--tealTxt);font-weight:600;white-space:nowrap}
+
+/* Shows page: lineup on the left, set editor on the right */
+.showwrap .lane{flex:0 0 340px;display:flex;flex-direction:column;gap:8px;position:sticky;top:62px;max-height:calc(100vh - 80px);overflow:auto;padding-bottom:8px}
+@media (max-width:980px){.showwrap .lane{position:static;max-height:none;flex:1 1 100%}}
+.showwrap .showname{font:700 17px Inter,system-ui,sans-serif;width:100%}
+.showsum{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;font-size:11px;color:var(--sub)}
+.showsum b{display:block;font-size:13px;color:var(--txt)}
+.scard{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:3px;cursor:pointer}
+.scard:hover{border-color:#99E0D5}
+.scard.on{border:2px solid var(--teal);padding:7px 9px;box-shadow:0 2px 10px rgba(20,184,166,.15)}
+.scard .grip{color:var(--muted);cursor:grab}
+.stchip{font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;white-space:nowrap;display:inline-block}
+.stchip.draft{background:#F1F5F9;color:#64748B}.stchip.sent{background:var(--tealBg);color:var(--tealTxt)}.stchip.changed{background:var(--warnBg);color:var(--warnTxt)}.stchip.done{background:#DCFCE7;color:#15803D}.stchip.live{background:#FEE2E2;color:#B91C1C}
+.neg{color:#B42318}.pos{color:#15803D}
+.tplbox>summary{cursor:pointer;list-style:none}.tplbox>summary::-webkit-details-marker{display:none}
+details.more>summary{cursor:pointer}
+.wnbox{border:1px solid #99E0D5;background:#F5FDFB;border-radius:10px;padding:9px 11px;margin-top:10px}
+.wngrid{display:flex;flex-wrap:wrap;gap:8px 12px;margin-top:6px}
+.wnf{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--sub)}
+.wnf select.txt,.wnf input.txt{padding:4px 7px;font-size:13px}
+.seted input.setname{font:700 17px Inter,system-ui,sans-serif;width:340px;max-width:100%}
+table.itemgrid{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+table.itemgrid th{text-align:left;font-size:11px;color:var(--sub);font-weight:600;padding:5px 4px;border-bottom:1px solid var(--line);background:#F6F9FC}
+table.itemgrid th.r{text-align:right}
+table.itemgrid td{padding:2px;border-bottom:1px solid #EEF2F7}
+table.itemgrid .cell{width:100%;border:1px solid transparent;border-radius:6px;padding:5px 6px;background:transparent}
+table.itemgrid .cell:hover{border-color:var(--line)}
+table.itemgrid .cell:focus{border-color:var(--teal);background:#fff;outline:none}
+table.itemgrid .cell.r{text-align:right}
+table.itemgrid select.cell{font-size:12px;font-weight:700}
+.ty-Chase{color:var(--tealTxt)}.ty-Hit{color:#1D4ED8}.ty-Floor{color:#64748B}
+.x{border:none;background:none;color:var(--muted);cursor:pointer;font-size:15px;padding:2px 6px}
+.x.lk{color:var(--tealTxt);font-size:12px;font-weight:600}

@@ -1,15 +1,16 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612111008';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X } from './inventory.js?v=202612111008';
-import { ebayComp } from './ebay.js?v=202612111008';
-import { setMetal, fmtOz } from './metal.js?v=202612111008';
-import { resizableColumns } from './cols.js?v=202612111008';
-import { invPage } from './invpage.js?v=202612111008';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612111008';
-import { emptyBuys, importWins } from './purchases.js?v=202612111008';
-import { insightsPage } from './insights.js?v=202612111008';
+import { mountScan } from './scan.js?v=202612141549';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X, autoBuild } from './inventory.js?v=202612141549';
+import { ebayComp } from './ebay.js?v=202612141549';
+import { setMetal, fmtOz } from './metal.js?v=202612141549';
+import { resizableColumns } from './cols.js?v=202612141549';
+import { showsPage, emptyShows } from './showpage.js?v=202612141549';
+import { invPage } from './invpage.js?v=202612141549';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612141549';
+import { emptyBuys, importWins } from './purchases.js?v=202612141549';
+import { insightsPage } from './insights.js?v=202612141549';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -298,12 +299,13 @@ export function start(root, opts = {}) {
   if (!db.inv) db.inv = emptyInv();
   if (!db.buys) db.buys = emptyBuys();
   if (!db.learn) db.learn = { sets: [], importedAt: null };
-  let page = ['inv', 'ord', 'ins'].includes(P.page) ? P.page : 'sets';
-  const invUI = {}, ordUI = {}, insUI = {};
+  if (!db.shows) db.shows = emptyShows();
+  let page = ['inv', 'ord', 'ins', 'shows'].includes(P.page) ? P.page : 'sets';
+  const invUI = {}, ordUI = {}, insUI = {}, showUI = {};
   let invPick = false, invPickQ = '';
   let saveTimer = null, saveFailed = false;
   let scanOpen = false, scanUI = null;
-  const live = { ext: false, results: [] };
+  const live = { ext: false, results: [], wnLists: (() => { try { return JSON.parse(localStorage.getItem('ssStudio.wnLists') || 'null'); } catch { return null; } })() };
   // Comps: eBay sold listings first (read through the Studio extension in your own Chrome), else the server lookup.
   const compsApi = opts.api ? { ...opts.api, comps: async item => {
     if (live.ext) { try { const e = await ebayComp(item); if (e) return e; } catch { /* fall back */ } }
@@ -410,6 +412,20 @@ export function start(root, opts = {}) {
     if (page === 'inv') { root.replaceChildren(topBar(s), invPage(invCtx)); return; }
     if (page === 'ord') { root.replaceChildren(topBar(s), ordPage({ ...invCtx, ui: ordUI })); return; }
     if (page === 'ins') { root.replaceChildren(topBar(s), insightsPage({ ...invCtx, ui: insUI })); return; }
+    if (page === 'shows') {
+      for (const id of db.shows.order) { const sh = db.shows.items[id]; sh.sets = sh.sets.filter(x => db.sets[x]); }   // drop deleted sets
+      root.replaceChildren(topBar(s), showsPage({ db, h, toast, persist: now => persist(now), render: () => render(), U: showUI, stock, autoBuild, totals, pricing,
+        makeSet, openSet: id => { db.current = id; view = 'compact'; persist(true); goPage('sets'); },
+        liveExt: () => live.ext, wnLists: () => live.wnLists || null,
+        sendShow: (sh, sets, wnPayload) => {
+          const list = sets.map(st => ({ ...livePayload(st), wn: wnPayload(sh, st), show: { id: sh.id, name: sh.name, when: sh.when || null, order: sh.sets.indexOf(st.id) } })).filter(x => x.rows.length);
+          if (!list.length) { toast('Add items to the sets first.'); return; }
+          live.pendingSent = list.map(x => x.id);
+          say({ type: 'queueSets', show: { id: sh.id, name: sh.name, when: sh.when || null }, sets: list });
+        },
+        blankSet: name => { const ns = newSet(name); db.sets[ns.id] = ns; db.order.unshift(ns.id); return ns; } }));
+      return;
+    }
     root.replaceChildren(topBar(s), h('div', { class: 'wrap' }, mainCol(s), sideCol(s)));
     recalc();
   }
@@ -476,13 +492,19 @@ export function start(root, opts = {}) {
     return false;   // Orders check-ins are undone on the Orders page
   }
   function goPage(p) { page = p; P.page = p; savePrefs(P); render(); window.scrollTo(0, 0); }
-  function createSetFromBuild(res, A) {
+  // A set from an auto-build result, added to the set list (no page change). Returns its id.
+  function makeSet(res, A, name) {
     const t = new Date();
-    const s = newSet(`Auto-built $${A.price} · ${t.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`);
+    const s = newSet(name || `Auto-built $${A.price} · ${t.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`);
     s.rows = [...res.rows.map(r => ({ ...blankRow(), name: r.name, desc: r.desc, qty: r.qty, cost: r.cost, val: r.val, type: r.type, invId: r.invId })), blankRow()];
     s.coinRules = A.fee === 'coin'; s.basis = A.basis || 'value';
     s.fee = A.fee; s.st = num(A.st) || 85; s.margin = num(A.margin); s.spotPrice = num(A.price);
-    db.sets[s.id] = s; db.order.unshift(s.id); db.current = s.id; view = 'compact';
+    db.sets[s.id] = s; db.order.unshift(s.id);
+    return s.id;
+  }
+  function createSetFromBuild(res, A) {
+    const id = makeSet(res, A);
+    db.current = id; view = 'compact';
     persist(true); goPage('sets'); toast('Set made from inventory. Check it, then copy it for Whatnot.');
   }
   const invCtx = {
@@ -533,7 +555,7 @@ export function start(root, opts = {}) {
     return h('div', { class: 'bar' },
       h('div', { class: 'logo' }, h('i')),
       h('span', { class: 'brand' }, 'SetShark Studio'), h('span', { class: 'ver' }, 'beta'),
-      h('div', { class: 'nav' }, h('button', { class: page === 'sets' ? 'on' : '', onclick: () => goPage('sets') }, 'Set builder'), h('button', { class: page === 'inv' ? 'on' : '', onclick: () => goPage('inv') }, 'Inventory'), h('button', { class: page === 'ord' ? 'on' : '', onclick: () => goPage('ord') }, 'Orders'), h('button', { class: page === 'ins' ? 'on' : '', onclick: () => goPage('ins') }, 'Insights')),
+      h('div', { class: 'nav' }, h('button', { class: page === 'shows' ? 'on' : '', onclick: () => goPage('shows') }, 'Shows'), h('button', { class: page === 'sets' ? 'on' : '', onclick: () => goPage('sets') }, 'Set builder'), h('button', { class: page === 'inv' ? 'on' : '', onclick: () => goPage('inv') }, 'Inventory'), h('button', { class: page === 'ord' ? 'on' : '', onclick: () => goPage('ord') }, 'Orders'), h('button', { class: page === 'ins' ? 'on' : '', onclick: () => goPage('ins') }, 'Insights')),
       page !== 'sets' ? null : h('div', { class: 'setpick' }, sel,
         h('button', { class: 'ghost', onclick: () => { const n = newSet('New set'); db.sets[n.id] = n; db.order.unshift(n.id); db.current = n.id; persist(true); render(); } }, 'New'),
         h('button', { class: 'ghost', onclick: () => { const c = JSON.parse(JSON.stringify(s)); c.id = uid(); c.name = s.name + ' (copy)'; c.created = c.updated = Date.now(); c.rows.forEach(r => { r.id = uid(); r.sold = ''; }); db.sets[c.id] = c; db.order.unshift(c.id); db.current = c.id; persist(true); render(); toast('Copied. Sold counts cleared.'); } }, 'Duplicate')),
@@ -578,7 +600,9 @@ export function start(root, opts = {}) {
       document.body.append(m);
       setTimeout(() => document.addEventListener('click', function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('click', off); } }), 0);
     } }, 'Copy names ▾');
-    const tools = h('div', { class: 'row' }, nameIn,
+    const inShow = db.shows.order.map(id => db.shows.items[id]).find(x => x.sets.includes(s.id));
+    const showChip = inShow ? h('button', { class: 'btn small showchip', title: 'Go to this set\'s show', onclick: () => { showUI.sel = inShow.id; showUI.setSel = s.id; showUI.pane = 'set'; goPage('shows'); } }, '◂ Back to ' + (inShow.name || 'show')) : null;
+    const tools = h('div', { class: 'row' }, showChip, nameIn,
       scanButton(),
       h('button', { class: 'btn' + (invPick ? ' primary' : ''), onclick: () => { invPick = !invPick; render(); } }, invPick ? 'Close inventory' : 'Add from inventory'),
       h('button', { class: 'btn', onclick: () => pickFile('.csv,.tsv,.txt', text => {
@@ -965,6 +989,12 @@ export function start(root, opts = {}) {
   function liveBlock(s) {
     const res = live.results.find(r => r.setId === s.id);
     const out = [];
+    if (s.live && s.live.at) {
+      const n = Object.values(s.live.last || {}).reduce((a, b) => a + int(b), 0);
+      out.push(h('div', { class: 'livebox' },
+        h('b', {}, s.live.finished ? `Updated from your show: ${n} pulled` : `● Updating live from your show: ${n} pulled so far`),
+        h('div', { class: 'note' }, `Sold counts come straight from the extension (last at ${new Date(s.live.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}). Undo a pull in the extension and it comes off here too.`)));
+    }
     if (res) {
       const names = Object.entries(res.sold).map(([id, n]) => { const r = s.rows.find(x => x.id === id); return r ? `${r.name} ${n}` : null; }).filter(Boolean);
       out.push(h('div', { class: 'livebox' },
@@ -980,11 +1010,7 @@ export function start(root, opts = {}) {
         const rows = expand(s);
         if (!rows.length) { toast('Add some items first.'); return; }
         const t = totals(s);
-        say({ type: 'sendShow', set: {
-          id: s.id, name: s.name || 'Untitled', fee: s.fee, spotPrice: num(s.spotPrice),
-          rows: s.rows.filter(filled).map(r => ({ id: r.id, name: (r.name || '').trim(), desc: (r.desc || '').trim(), qty: Math.max(0, int(r.qty) - Math.min(int(r.sold), int(r.qty))), cost: num(r.cost), val: num(r.val), type: r.type })).filter(r => r.qty > 0),
-          exportMap: rows.map(e => ({ name: e.name, rowId: e.row }))
-        } });
+        say({ type: 'sendShow', set: livePayload(s) });
         if (t.sold) toast('Rows already marked sold were left out.');
       } }, 'Send to live tool'));
     } else {
@@ -1003,19 +1029,68 @@ export function start(root, opts = {}) {
     persist(true); render();
     toast(`Marked ${n} sold from the live tool${ids.length ? '' : ''}. "Next show from what's left" is ready.`);
   }
+  // One set as the extension expects it (rows already sold are left out).
+  function livePayload(s) {
+    return {
+      id: s.id, name: s.name || 'Untitled', fee: s.fee, spotPrice: num(s.spotPrice),
+      rows: s.rows.filter(filled).map(r => ({ id: r.id, name: (r.name || '').trim(), desc: (r.desc || '').trim(), qty: Math.max(0, int(r.qty) - Math.min(int(r.sold), int(r.qty))), cost: num(r.cost), val: num(r.val), type: r.type })).filter(r => r.qty > 0),
+      exportMap: expand(s).map(e => ({ name: e.name, rowId: e.row }))
+    };
+  }
   const say = m => window.postMessage({ __ssStudioApp: 1, ...m }, location.origin);
   window.addEventListener('message', ev => {
     if (ev.source !== window || !ev.data || ev.data.__ssLive !== 1) return;
     const m = ev.data;
     if (m.type === 'here' && !live.ext) { live.ext = true; render(); }
+    if (m.type === 'setsQueued') {
+      if (m.ok) { const t = Date.now(); for (const id of live.pendingSent || []) if (db.sets[id]) db.sets[id].sentAt = t + 1500; persist(true); render(); }
+      toast(m.ok ? `Sent ${m.count} set${m.count === 1 ? '' : 's'} to the extension. Open its Controls tab on your Whatnot show to load them.` : 'The extension didn\'t answer. Reload it and try again.');
+    }
+    if (m.type === 'whatnotLists' && m.lists) { live.wnLists = m.lists; try { localStorage.setItem('ssStudio.wnLists', JSON.stringify(m.lists)); } catch { /* ignore */ } if (page === 'shows') render(); }
     if (m.type === 'showReceived') toast(m.ok ? 'Sent. Open the SetShark Studio side panel on your Whatnot show.' : 'The live tool didn\'t answer. Reload the extension and try again.');
     if (m.type === 'wins' && Array.isArray(m.wins)) {
       const added = importWins(db.buys, m.wins);
       say({ type: 'winsImported', ids: m.wins.map(w => w.id) });
       if (added) { persist(true); render(); toast(`${added} new purchase${added > 1 ? 's' : ''} from your shows added to Orders.`); }
     }
+    if (m.type === 'liveCounts' && Array.isArray(m.counts)) {
+      // Pulls from the show, as they happen: each set's Sold column follows the extension's running count.
+      // Absolute counts, so undos and re-matches come through too, and a count seen twice changes nothing.
+      // A Sold number you typed during the show is kept: only the change since the last count is applied.
+      let changed = 0, firstName = null;
+      for (const c of m.counts) {
+        const s = db.sets[c.setId];
+        if (!s || !c.sold || !c.run) continue;
+        const lv = s.live && s.live.run === c.run ? s.live : { run: c.run, last: {} };
+        if (lv.at && c.at <= lv.at) continue;
+        let d = 0;
+        const added = { ...(lv.added || {}) };
+        for (const r of s.rows) {
+          const was = int(lv.last[r.id] || 0), now = int(c.sold[r.id] || 0);
+          if (was === now) continue;
+          const base = int(r.sold) - int(added[r.id] || 0);      // what the row had without tonight's pulls
+          r.sold = Math.max(0, Math.min(int(r.qty), base + now));
+          added[r.id] = int(r.sold) - base;
+          d += Math.abs(now - was);
+        }
+        if (!s.live || s.live.run !== c.run) firstName = firstName || s.name;
+        s.live = { run: c.run, last: { ...c.sold }, added, at: c.at, finished: c.finished || null };
+        changed += d || 1;
+      }
+      if (changed) {
+        // Results from Finish for a set that already synced live are already in the Sold column.
+        const before = live.results.length;
+        live.results = live.results.filter(r => { const s = db.sets[r.setId]; const done = s && s.live && r.run && s.live.run === r.run; if (done) say({ type: 'resultsApplied', setId: r.setId }); return !done; });
+        persist(true); render();
+        if (firstName) toast(`"${firstName}" is updating live from your show.`);
+        else if (before !== live.results.length) render();
+      }
+    }
     if (m.type === 'results') {
       const fresh = (m.results || []).filter(r => db.sets[r.setId] && !live.results.some(x => x.setId === r.setId && x.finishedAt === r.finishedAt));
+      for (const r of fresh) { const s = db.sets[r.setId]; if (s && s.live && r.run && s.live.run === r.run) say({ type: 'resultsApplied', setId: r.setId }); }
+      const fresh2 = fresh.filter(r => { const s = db.sets[r.setId]; return !(s && s.live && r.run && s.live.run === r.run); });
+      fresh.length = 0; fresh.push(...fresh2);
       if (!fresh.length) return;
       live.results = [...live.results.filter(x => !fresh.some(f => f.setId === x.setId)), ...fresh];
       const other = fresh.find(r => r.setId !== db.current);
