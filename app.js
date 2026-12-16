@@ -1,16 +1,18 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612141549';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X, autoBuild } from './inventory.js?v=202612141549';
-import { ebayComp } from './ebay.js?v=202612141549';
-import { setMetal, fmtOz } from './metal.js?v=202612141549';
-import { resizableColumns } from './cols.js?v=202612141549';
-import { showsPage, emptyShows } from './showpage.js?v=202612141549';
-import { invPage } from './invpage.js?v=202612141549';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612141549';
-import { emptyBuys, importWins } from './purchases.js?v=202612141549';
-import { insightsPage } from './insights.js?v=202612141549';
+import { mountScan } from './scan.js?v=202612160821';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X, autoBuild } from './inventory.js?v=202612160821';
+import { ebayComp } from './ebay.js?v=202612160821';
+import { setMetal, fmtOz } from './metal.js?v=202612160821';
+import { resizableColumns } from './cols.js?v=202612160821';
+import { showsPage, emptyShows, wnKit } from './showpage.js?v=202612160821';
+import { makeSync } from './cloud.js?v=202612160821';
+import { getPhoto as idbPhoto, savePhoto as idbSave } from './scan.js?v=202612160821';
+import { invPage } from './invpage.js?v=202612160821';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612160821';
+import { emptyBuys, importWins } from './purchases.js?v=202612160821';
+import { insightsPage } from './insights.js?v=202612160821';
 
 const STORE_KEY = 'ssStudio.v1';
 const PREF_KEY = 'ssStudio.prefs';
@@ -304,6 +306,7 @@ export function start(root, opts = {}) {
   const invUI = {}, ordUI = {}, insUI = {}, showUI = {};
   let invPick = false, invPickQ = '';
   let saveTimer = null, saveFailed = false;
+  let sync = null;
   let scanOpen = false, scanUI = null;
   const live = { ext: false, results: [], wnLists: (() => { try { return JSON.parse(localStorage.getItem('ssStudio.wnLists') || 'null'); } catch { return null; } })() };
   // Comps: eBay sold listings first (read through the Studio extension in your own Chrome), else the server lookup.
@@ -335,7 +338,8 @@ export function start(root, opts = {}) {
         cur().updated = Date.now();
         localStorage.setItem(STORE_KEY, JSON.stringify(db));
         if (saveFailed) { saveFailed = false; status('Saved'); }
-        else status('Saved');
+        else status(sync ? 'Saving to your account…' : 'Saved');
+        if (sync) sync.queue();
       } catch (e) {
         saveFailed = true;
         status('Couldn\'t save. Download a backup now.', true);
@@ -353,7 +357,9 @@ export function start(root, opts = {}) {
     t.classList.add('show');
     clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), action ? 7000 : 2400);
   }
+  let lastStatus = 'Saved';
   function status(msg, bad) {
+    lastStatus = msg;
     const el = root.querySelector('[data-status]');
     if (el) { el.textContent = msg; el.style.color = bad ? '#FCA5A5' : ''; }
   }
@@ -426,7 +432,8 @@ export function start(root, opts = {}) {
         blankSet: name => { const ns = newSet(name); db.sets[ns.id] = ns; db.order.unshift(ns.id); return ns; } }));
       return;
     }
-    root.replaceChildren(topBar(s), h('div', { class: 'wrap' }, mainCol(s), sideCol(s)));
+    const wide = P.sbLayout === 'wide';
+    root.replaceChildren(topBar(s), h('div', { class: 'wrap' + (wide ? ' sbwide' : ' sbside') }, mainCol(s, wide), wide ? null : sideCol(s)));
     recalc();
   }
 
@@ -558,14 +565,61 @@ export function start(root, opts = {}) {
       h('div', { class: 'nav' }, h('button', { class: page === 'shows' ? 'on' : '', onclick: () => goPage('shows') }, 'Shows'), h('button', { class: page === 'sets' ? 'on' : '', onclick: () => goPage('sets') }, 'Set builder'), h('button', { class: page === 'inv' ? 'on' : '', onclick: () => goPage('inv') }, 'Inventory'), h('button', { class: page === 'ord' ? 'on' : '', onclick: () => goPage('ord') }, 'Orders'), h('button', { class: page === 'ins' ? 'on' : '', onclick: () => goPage('ins') }, 'Insights')),
       page !== 'sets' ? null : h('div', { class: 'setpick' }, sel,
         h('button', { class: 'ghost', onclick: () => { const n = newSet('New set'); db.sets[n.id] = n; db.order.unshift(n.id); db.current = n.id; persist(true); render(); } }, 'New'),
-        h('button', { class: 'ghost', onclick: () => { const c = JSON.parse(JSON.stringify(s)); c.id = uid(); c.name = s.name + ' (copy)'; c.created = c.updated = Date.now(); c.rows.forEach(r => { r.id = uid(); r.sold = ''; }); db.sets[c.id] = c; db.order.unshift(c.id); db.current = c.id; persist(true); render(); toast('Copied. Sold counts cleared.'); } }, 'Duplicate')),
+        h('button', { class: 'ghost', onclick: () => { const c = JSON.parse(JSON.stringify(s)); c.id = uid(); c.name = s.name + ' (copy)'; c.created = c.updated = Date.now(); c.rows.forEach(r => { r.id = uid(); r.sold = ''; }); db.sets[c.id] = c; db.order.unshift(c.id); db.current = c.id; persist(true); render(); toast('Copied. Sold counts cleared.'); } }, 'Duplicate'),
+        h('button', { class: 'ghost dangerg', title: 'Delete this set', onclick: () => deleteSets([s.id]) }, 'Delete'),
+        h('button', { class: 'ghost', title: 'Delete old or test sets in one go', onclick: manageSets }, 'Manage sets…')),
       h('span', { class: 'spacer' }),
-      h('span', { class: 'who', 'data-status': true }, 'Saved'),
+      h('span', { class: 'who', 'data-status': true, title: sync ? 'Your sets, shows and inventory save to your SetShark account and to this browser.' : 'Saved in this browser.' }, lastStatus),
       opts.user ? h('span', { class: 'who' }, opts.user) : null,
       opts.onSignOut ? h('button', { class: 'ghost', onclick: opts.onSignOut }, 'Sign out') : null);
   }
 
-  function mainCol(s) {
+  // Delete sets (used by the top bar's Delete and Manage sets). Sold counts are kept in inventory first.
+  function deleteSets(ids, skipConfirm) {
+    ids = ids.filter(id => db.sets[id]);
+    if (!ids.length) return false;
+    if (!skipConfirm && !confirm(ids.length === 1 ? `Delete "${db.sets[ids[0]].name || 'Untitled'}"? This can't be undone unless you have a backup.` : `Delete ${ids.length} sets? This can't be undone unless you have a backup.`)) return false;
+    for (const id of ids) { bakeSold(db.inv, db.sets[id]); delete db.sets[id]; }
+    db.order = db.order.filter(id => db.sets[id]);
+    for (const sid of db.shows.order) { const x = db.shows.items[sid]; x.sets = x.sets.filter(id => db.sets[id]); }
+    if (!db.order.length) { const n = newSet('New set'); db.sets[n.id] = n; db.order = [n.id]; }
+    if (!db.sets[db.current]) db.current = db.order[0];
+    persist(true); render(); toast(ids.length === 1 ? 'Set deleted.' : `${ids.length} sets deleted.`);
+    return true;
+  }
+  function manageSets() {
+    document.querySelectorAll('.ssmodal').forEach(m => m.remove());
+    const showOf = id => db.shows.order.map(x => db.shows.items[x]).find(x => x.sets.includes(id));
+    const when = t => t ? new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '';
+    const picked = new Set();
+    const count = h('b', {}, '0 selected');
+    const delBtn = h('button', { class: 'btn danger', disabled: true, onclick: () => { if (deleteSets([...picked])) close(); } }, 'Delete selected');
+    const upd = () => { count.textContent = `${picked.size} selected`; delBtn.disabled = !picked.size; delBtn.textContent = picked.size ? `Delete ${picked.size} set${picked.size > 1 ? 's' : ''}` : 'Delete selected'; };
+    const rows = db.order.map(id => {
+      const st = db.sets[id], t = totals(st), sh = showOf(id);
+      const cb = h('input', { type: 'checkbox', onchange: e => { e.target.checked ? picked.add(id) : picked.delete(id); upd(); } });
+      return h('label', { class: 'msrow' }, cb,
+        h('span', { class: 'msname' }, st.name || 'Untitled', id === db.current ? h('span', { class: 'note' }, ' (open)') : null),
+        h('span', { class: 'note' }, `${t.spots} spots`),
+        h('span', { class: 'note' }, sh ? 'in ' + (sh.name || 'a show') : st.done ? 'finished' : ''),
+        h('span', { class: 'note' }, when(st.updated || st.created)));
+    });
+    const all = h('label', { class: 'lab' }, h('input', { type: 'checkbox', onchange: e => { rows.forEach(r => { const c = r.querySelector('input'); c.checked = e.target.checked; }); db.order.forEach(id => e.target.checked ? picked.add(id) : picked.delete(id)); upd(); } }), 'Select all');
+    const close = () => m.remove();
+    const m = h('div', { class: 'ssmodal', onclick: e => { if (e.target === m) close(); } },
+      h('div', { class: 'ssmbox' },
+        h('div', { class: 'row' }, h('h3', { style: 'margin:0;flex:1' }, `Manage sets (${db.order.length})`), h('button', { class: 'x', onclick: close, 'aria-label': 'Close' }, '×')),
+        h('div', { class: 'note', style: 'margin:4px 0 8px' }, 'Tick old or test sets and delete them together. Items they used go back to free stock. Sets in a show are taken out of it.'),
+        h('div', { class: 'mslist' }, ...rows),
+        h('div', { class: 'row', style: 'margin-top:10px' }, all, h('span', { style: 'flex:1' }), count, delBtn, h('button', { class: 'btn', onclick: close }, 'Cancel'))));
+    document.body.append(m);
+  }
+  const setLayout = v => { P.sbLayout = v; savePrefs(P); render(); };
+  const layoutSeg = () => h('div', { class: 'seg', title: 'Where the pricing and set numbers go' },
+    h('button', { class: P.sbLayout !== 'wide' ? 'on' : '', onclick: () => setLayout('side') }, '▥ Column'),
+    h('button', { class: P.sbLayout === 'wide' ? 'on' : '', onclick: () => setLayout('wide') }, '▭ Full width'));
+
+  function mainCol(s, wide) {
     const nameIn = h('input', { class: 'txt setname', value: s.name, 'aria-label': 'Set name', oninput: e => { s.name = e.target.value; const o = root.querySelector(`.setpick option[value="${s.id}"]`); if (o) o.textContent = s.name || 'Untitled'; persist(); } });
     const copyBtn = h('button', { class: 'btn primary', 'data-copy': true, onclick: async () => {
       const rows = expand(s);
@@ -621,10 +675,14 @@ export function start(root, opts = {}) {
       Object.entries(NUM_FORMATS).map(([k, v]) => h('option', { value: k, selected: s.numFmt === k ? true : null, text: v.label })));
     const envDescSel = h('select', { class: 'txt', 'aria-label': 'Envelope description', onchange: e => { s.envDesc = e.target.value; persist(); recalc(); } },
       [['contains', 'Contains: real item'], ['same', 'Row description only'], ['blank', 'Leave blank']].map(([k, l]) => h('option', { value: k, selected: s.envDesc === k ? true : null, text: l })));
+    const expSum = `${s.envName ? `Envelope "${s.envName}"` : 'No envelope'} · ${(NUM_FORMATS[s.numFmt] || {}).label || 'Numbering'} · ${s.hitMark ? 'Add ? to ' + s.hitMark.replace('+', ' and ') : 'No ? marks'} · ${s.numRestart ? 'restart each row' : 'count through the set'} from ${s.numStart || 1}`;
     const opts2 = h('div', { class: 'opts' },
       h('div', { class: 'seg' },
         h('button', { class: view === 'compact' ? 'on' : '', onclick: () => { view = 'compact'; render(); } }, 'Compact'),
         h('button', { class: view === 'export' ? 'on' : '', onclick: () => { view = 'export'; render(); } }, 'As Whatnot sees it')),
+      h('details', { class: 'expdet', open: P.expOpen ? true : null, ontoggle: e => { P.expOpen = e.target.open; savePrefs(P); } },
+        h('summary', {}, h('b', {}, 'Export settings'), h('span', { class: 'note' }, ' ' + expSum)),
+        h('div', { class: 'opts2in' },
       h('label', { class: 'lab' }, 'Envelope name', h('input', { class: 'txt', style: 'width:150px', value: s.envName, oninput: e => { s.envName = e.target.value; persist(); recalc(); } })),
       h('label', { class: 'lab' }, 'Envelope description', envDescSel),
       h('label', { class: 'lab' }, 'Numbering', fmtSel),
@@ -634,11 +692,15 @@ export function start(root, opts = {}) {
       h('label', { class: 'lab', title: 'Count through the whole set (1, 2, 3…), or start again at each numbered row' }, 'Count',
         h('select', { class: 'txt', 'aria-label': 'How numbers count', onchange: e => { s.numRestart = e.target.value === 'row'; persist(); recalc(); render(); } },
           h('option', { value: 'set', selected: s.numRestart ? null : true }, 'Through the set'), h('option', { value: 'row', selected: s.numRestart ? true : null }, 'Restart each row'))),
-      h('label', { class: 'lab' }, 'Start at', h('input', { class: 'txt', style: 'width:56px', type: 'number', min: 0, value: s.numStart, oninput: e => { s.numStart = e.target.value; persist(); recalc(); } })));
+      h('label', { class: 'lab' }, 'Start at', h('input', { class: 'txt', style: 'width:56px', type: 'number', min: 0, value: s.numStart, oninput: e => { s.numStart = e.target.value; persist(); recalc(); } })))));
 
+    opts2.append(layoutSeg());
     const body = view === 'compact' ? compactSheet(s) : exportSheet(s);
-    return h('div', { class: 'main' }, tools, scanOpen ? scanHost : null, invPick ? invPicker(s) : null, opts2, body,
-      h('div', { class: 'card' }, h('div', { class: 'row' }, h('h3', { style: 'margin:0;flex:1' }, 'Rules check'), h('button', { class: 'btn small', title: 'Checks run as you type; this runs them again now', onclick: () => { recalc(); const n = root.querySelectorAll('[data-checks] .chk.warn, [data-checks] .chk.err').length; toast(n ? `${n} thing${n > 1 ? 's' : ''} still to look at.` : 'All clear.'); } }, '↻ Re-check')), h('div', { class: 'checks', 'data-checks': true }),
+    return h('div', { class: 'main' }, tools, scanOpen ? scanHost : null, invPick ? invPicker(s) : null, opts2,
+      wide ? h('div', { class: 'sbstrip' }, ...infoCards(s, true)) : null, body,
+      h('details', { class: 'card rulesdet', open: P.rulesOpen ? true : null, ontoggle: e => { P.rulesOpen = e.target.open; savePrefs(P); } },
+        h('summary', {}, h('b', {}, 'Rules check'), h('span', { 'data-chksum': true })),
+        h('div', { class: 'row', style: 'justify-content:flex-end;margin-top:4px' }, h('button', { class: 'btn small', title: 'Checks run as you type; this runs them again now', onclick: () => { recalc(); const n = root.querySelectorAll('[data-checks] .chk.warn, [data-checks] .chk.err').length; toast(n ? `${n} thing${n > 1 ? 's' : ''} still to look at.` : 'All clear.'); } }, '↻ Re-check')), h('div', { class: 'checks', 'data-checks': true }),
         h('label', { class: 'lab', style: 'margin-top:8px' }, h('input', { type: 'checkbox', checked: s.coinRules ? true : null, onchange: e => { s.coinRules = e.target.checked; persist(); recalc(); } }), 'Check against Whatnot\'s Coins & Money surprise-set rules')));
   }
 
@@ -826,82 +888,79 @@ export function start(root, opts = {}) {
         : 'Nothing to export yet.'));
   }
 
-  function sideCol(s) {
-    const feeBtn = (k, label) => h('button', { class: s.fee === k ? 'on' : '', onclick: () => { s.fee = k; persist(); render(); } }, '✓ ' + label);
+  // The pricing and set numbers: a column beside the table, or a strip of cards above it (Full width).
+  function sideCol(s) { return h('div', { class: 'side' }, ...infoCards(s, false), backupLine()); }
+  function backupLine() {
+    return h('div', { class: 'note bkline' }, 'Backup: ',
+      h('button', { class: 'lk', onclick: () => download('SetShark-Studio-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify({ app: 'SetShark Studio', v: 1, ...db }, null, 1), 'application/json') }, 'Download'), ' · ',
+      h('button', { class: 'lk', onclick: () => pickFile('.json', text => {
+        try {
+          const d = JSON.parse(text);
+          if (!d.sets || !d.order) throw new Error('bad');
+          const n = d.order.filter(id => d.sets[id] && !db.sets[id]);
+          n.forEach(id => { db.sets[id] = d.sets[id]; db.order.push(id); });
+          persist(true); render(); toast(n.length ? `Restored ${n.length} sets.` : 'Those sets are already here.');
+        } catch { toast('That isn\'t a SetShark Studio backup.'); }
+      }) }, 'Restore'), ' · ',
+      h('button', { class: 'lk', onclick: () => { const e = exampleSet(); db.sets[e.id] = e; db.order.unshift(e.id); db.current = e.id; persist(true); render(); } }, 'Example set'),
+      h('span', {}, ' · saved in this browser only'));
+  }
+  function infoCards(s, wide) {
+    const seg = (cur, opts, on) => h('div', { class: 'seg seg-sm' }, ...opts.map(([k, l, t]) => h('button', { class: cur === k ? 'on' : '', title: t || null, onclick: () => on(k) }, l)));
     const numIn = (key, attrs = {}) => h('input', { class: 'txt', value: s[key], inputmode: 'decimal', oninput: e => { s[key] = e.target.value; persist(); recalc(); }, ...attrs });
-    return h('div', { class: 'side' },
-      h('div', { class: 'card' },
-        h('h3', {}, 'Pricing'),
-        h('div', { class: 'feeopts' }, feeBtn('coin', 'Coins & Money 4%'), feeBtn('std', 'Standard 8%')),
-        h('div', { class: 'note', style: 'margin:6px 0 8px' }, 'Plus 2.9% + 30¢ processing per order (shipping and tax not included).'),
-        h('div', { class: 'kv', style: 'align-items:center' }, h('span', {}, 'Price the set from'),
-          h('div', { class: 'feeopts', style: 'margin:0' },
-            h('button', { class: (s.basis || 'value') === 'value' ? 'on' : '', title: 'What the items are worth (Value). Rows without a value use their cost.', onclick: () => { s.basis = 'value'; persist(); render(); } }, 'Item value'),
-            h('button', { class: s.basis === 'cost' ? 'on' : '', onclick: () => { s.basis = 'cost'; persist(); render(); } }, 'What I paid'))),
-        h('label', { style: 'display:block' },
-          h('div', { class: 'kv' }, h('span', {}, 'Sells through to'), h('b', { 'data-stv': true }, s.st + '%')),
-          h('input', { type: 'range', min: 50, max: 100, step: 1, value: s.st, 'aria-label': 'Sell-through', oninput: e => { s.st = +e.target.value; root.querySelector('[data-stv]').textContent = s.st + '%'; persist(); recalc(); } })),
-        h('div', { class: 'note' }, 'If hits are usually gone by this point and the rest doesn\'t sell, unsold floors go back to stock.'),
-        h('div', { class: 'row', style: 'margin-top:8px' },
-          h('label', { class: 'lab' }, 'Profit target %', numIn('margin', { style: 'width:64px' })),
-          h('label', { class: 'lab' }, 'Your spot price $', numIn('spotPrice', { style: 'width:74px', placeholder: '25' }))),
-        h('div', { class: 'big2' },
-          h('div', {}, h('div', { class: 'l' }, 'Break-even'), h('div', { class: 'v', 'data-be': true }), h('div', { class: 'l', 'data-soldn': true })),
-          h('div', { class: 'hl' }, h('div', { class: 'l', 'data-tlab': true }), h('div', { class: 'v', 'data-tp': true }), h('div', { class: 'l' }, 'after Whatnot fees'))),
-        h('div', { 'data-at': true, style: 'margin-top:8px' })),
-      h('div', { class: 'card' },
-        h('h3', {}, 'Set at a glance'),
-        h('div', { 'data-glance': true })),
-      h('div', { class: 'card' },
-        h('div', { class: 'row' }, h('h3', { style: 'margin:0;flex:1' }, 'Metal on the board'),
+    const inShow = db.shows.order.map(id => db.shows.items[id]).find(x => x.sets.includes(s.id));
+    const K = wnKit(h, live.wnLists);
+    const W = K.wnOf(inShow, s);
+    const pricingCard = h('div', { class: 'card ic pcard' },
+      h('h3', {}, 'Pricing'), h('div', { class: 'pgrid' }, h('div', {},
+      seg(s.fee, [['coin', 'Coins & Money 4%'], ['std', 'Standard 8%']], k => { s.fee = k; persist(); render(); }),
+      seg(s.basis || 'value', [['value', 'Price from item value', 'What the items are worth (Value). Rows without a value use their cost.'], ['cost', 'What I paid']], k => { s.basis = k; persist(); render(); }),
+      h('label', { class: 'stl', title: 'If hits are usually gone by this point and the rest doesn\'t sell, unsold floors go back to stock.' },
+        h('div', { class: 'kv' }, h('span', {}, 'Sells through to'), h('b', { 'data-stv': true }, s.st + '%')),
+        h('input', { type: 'range', min: 50, max: 100, step: 1, value: s.st, 'aria-label': 'Sell-through', oninput: e => { s.st = +e.target.value; root.querySelector('[data-stv]').textContent = s.st + '%'; persist(); recalc(); } })),
+      h('div', { class: 'row', style: 'gap:8px;flex-wrap:nowrap' },
+        h('label', { class: 'lab' }, 'Profit %', numIn('margin', { style: 'width:52px' })),
+        h('label', { class: 'lab' }, 'Spot price $', numIn('spotPrice', { style: 'width:62px', placeholder: '25' })))),
+      h('div', { class: 'big2' },
+        h('div', {}, h('div', { class: 'l' }, 'Break-even'), h('div', { class: 'v', 'data-be': true }), h('div', { class: 'l', 'data-soldn': true })),
+        h('div', { class: 'hl' }, h('div', { class: 'l', 'data-tlab': true }), h('div', { class: 'v', 'data-tp': true }), h('div', { class: 'l' }, 'after Whatnot fees')))),
+      wide ? null : h('div', { 'data-at': true, style: 'margin-top:6px' }));
+    const atCard = wide ? h('div', { class: 'card ic' }, h('div', { 'data-at': true })) : null;
+    const glance = h('div', { class: 'card ic' },
+      h('h3', {}, 'Set at a glance'),
+      h('div', { 'data-glance': true, class: 'kvgrid' }),
+      h('details', { class: 'metdet' },
+        h('summary', {}, 'Metal on the board'),
+        h('div', { 'data-metal': true, style: 'margin-top:4px' }),
+        h('div', { class: 'row', style: 'margin-top:4px;gap:6px' },
+          h('label', { class: 'lab' }, 'Silver $', h('input', { class: 'txt', style: 'width:60px', inputmode: 'decimal', value: P.spotAg || '', onchange: e => { P.spotAg = e.target.value.trim(); savePrefs(P); recalc(); } })),
+          h('label', { class: 'lab' }, 'Gold $', h('input', { class: 'txt', style: 'width:68px', inputmode: 'decimal', value: P.spotAu || '', onchange: e => { P.spotAu = e.target.value.trim(); savePrefs(P); recalc(); } })),
           h('button', { class: 'btn small', title: 'Copy a line for your show notes or title', onclick: async () => {
             const M = setMetal(s.rows, r => r.invId ? db.inv.items[r.invId] : null);
             const parts = ['gold', 'silver', 'platinum', 'palladium'].filter(k => M.tot[k]).map(k => `${fmtOz(M.tot[k])} of ${k}`);
             if (!parts.length) { toast('No silver or gold found in this set\'s names.'); return; }
             toast(await copyText(parts.join(' + ') + ' on the board') ? 'Copied.' : 'Couldn\'t copy. Try again.');
-          } }, 'Copy')),
-        h('div', { 'data-metal': true, style: 'margin-top:6px' }),
-        h('div', { class: 'row', style: 'margin-top:6px;gap:8px' },
-          h('label', { class: 'lab' }, 'Silver spot $', h('input', { class: 'txt', style: 'width:70px', inputmode: 'decimal', value: P.spotAg || '', onchange: e => { P.spotAg = e.target.value.trim(); savePrefs(P); recalc(); } })),
-          h('label', { class: 'lab' }, 'Gold spot $', h('input', { class: 'txt', style: 'width:80px', inputmode: 'decimal', value: P.spotAu || '', onchange: e => { P.spotAu = e.target.value.trim(); savePrefs(P); recalc(); } })))),
-      h('div', { class: 'card', 'data-leftcard': true },
-        h('h3', {}, 'Live show'),
-        liveBlock(s),
-        h('h3', { style: 'margin-top:12px' }, 'After the show'),
-        h('div', { class: 'note' }, live.ext ? 'Sold fills in from the live tool when you finish the set. You can still type it.' : 'Fill in Sold for each row, or let the live tool do it. What\'s left is ready for your next show.'),
-        h('div', { 'data-left': true, style: 'margin-top:6px' }),
-        h('label', { class: 'lab', style: 'margin-top:6px', title: 'A finished set no longer holds its unsold items; they count as free stock again.' },
-          h('input', { type: 'checkbox', checked: s.done ? true : null, onchange: e => { s.done = e.target.checked; persist(true); render(); } }), 'Set is finished (unsold items go back to free stock)'),
-        h('button', { class: 'btn primary', style: 'width:100%;margin-top:8px', onclick: () => {
-          const t = totals(s);
-          if (!t.sold) { toast('Nothing marked sold yet.'); return; }
-          if (!t.left) { toast('Everything sold. Nothing left to carry over.'); return; }
-          s.done = true;
-          const n = leftovers(s); n.done = false; db.sets[n.id] = n; db.order.unshift(n.id); db.current = n.id; view = 'compact'; persist(true); render();
-          toast(`New set made from what's left: ${t.left} items.`);
-        } }, 'Next show from what\'s left')),
-      h('div', { class: 'card' },
-        h('h3', {}, 'Your data'),
-        h('div', { class: 'note' }, 'Sets save in this browser on this computer only. Download a backup now and then.'),
-        h('div', { class: 'row', style: 'margin-top:8px' },
-          h('button', { class: 'btn small', onclick: () => download('SetShark-Studio-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify({ app: 'SetShark Studio', v: 1, ...db }, null, 1), 'application/json') }, 'Download backup'),
-          h('button', { class: 'btn small', onclick: () => pickFile('.json', text => {
-            try {
-              const d = JSON.parse(text);
-              if (!d.sets || !d.order) throw new Error('bad');
-              const n = d.order.filter(id => d.sets[id] && !db.sets[id]);
-              n.forEach(id => { db.sets[id] = d.sets[id]; db.order.push(id); });
-              persist(true); render(); toast(n.length ? `Restored ${n.length} sets.` : 'Those sets are already here.');
-            } catch { toast('That isn\'t a SetShark Studio backup.'); }
-          }) }, 'Restore backup'),
-          h('button', { class: 'btn small', onclick: () => { const e = exampleSet(); db.sets[e.id] = e; db.order.unshift(e.id); db.current = e.id; persist(true); render(); } }, 'Load example set'),
-          h('button', { class: 'btn small danger', onclick: () => {
-            if (!confirm(`Delete "${s.name}"? This can't be undone unless you have a backup.`)) return;
-            bakeSold(db.inv, s);
-            delete db.sets[s.id]; db.order = db.order.filter(id => id !== s.id);
-            if (!db.order.length) { const n = newSet('New set'); db.sets[n.id] = n; db.order = [n.id]; }
-            db.current = db.order[0]; persist(true); render();
-          } }, 'Delete this set'))));
+          } }, 'Copy'))));
+    const custom = !!s.wn && inShow;
+    const wnCard = h('div', { class: 'card ic' },
+      h('div', { class: 'row', style: 'justify-content:space-between' }, h('h3', { style: 'margin:0' }, 'On Whatnot'),
+        custom ? h('button', { class: 'lk', title: 'Use the show\'s defaults again', onclick: () => { delete s.wn; persist(); render(); } }, 'Use show defaults') : h('span', { class: 'note' }, inShow ? 'show defaults' : '')),
+      h('div', { class: 'wngrid wngrid-sb', title: 'Goes to the extension with the set. Start price is your spot price.' }, ...(([ty, rn, ca, sp, of]) => [ty, rn, of, ca, sp])(K.wnFields(W, patch => { s.wn = { ...(s.wn || {}), ...patch }; persist(); render(); }))));
+    const showCard = h('div', { class: 'card ic', 'data-leftcard': true },
+      h('h3', {}, 'Show'),
+      liveBlock(s),
+      h('div', { 'data-left': true, style: 'margin-top:4px' }),
+      h('label', { class: 'lab', style: 'margin-top:4px', title: 'A finished set no longer holds its unsold items; they count as free stock again.' },
+        h('input', { type: 'checkbox', checked: s.done ? true : null, onchange: e => { s.done = e.target.checked; persist(true); render(); } }), 'Set finished'),
+      h('button', { class: 'btn primary small', style: 'width:100%;margin-top:6px', onclick: () => {
+        const t = totals(s);
+        if (!t.sold) { toast('Nothing marked sold yet.'); return; }
+        if (!t.left) { toast('Everything sold. Nothing left to carry over.'); return; }
+        s.done = true;
+        const n = leftovers(s); n.done = false; db.sets[n.id] = n; db.order.unshift(n.id); db.current = n.id; view = 'compact'; persist(true); render();
+        toast(`New set made from what's left: ${t.left} items.`);
+      } }, 'Next show from what\'s left'));
+    return [pricingCard, atCard, glance, wnCard, showCard].filter(Boolean);
   }
 
   /* ---- live numbers (no re-render, keeps focus) ---- */
@@ -926,23 +985,24 @@ export function start(root, opts = {}) {
         const a = pr.at;
         const kv = (k, v, cls) => h('div', { class: 'kv' }, h('span', {}, k), h('b', { class: cls || null }, v));
         at.append(h('div', { class: 'note', style: 'font-weight:600;color:#0F1B33;margin-bottom:2px' }, `At ${money(num(s.spotPrice))} a spot`),
-          kv('Gross', money0(a.gross)), kv('Whatnot fees', money0(a.fees)), kv('Net', money0(a.net)),
-          kv((s.basis || 'value') === 'value' ? 'Value of what sells' : 'Cost of what sells', money0(pr.recover)), kv('Profit', money0(a.profit) + (pr.recover ? ` (${Math.round(a.margin * 100)}%)` : ''), a.profit >= 0 ? 'pos' : 'neg'),
-          a.unsold ? kv('Back to stock', `${a.unsold} floors, ${money0(a.unsoldCost)}`) : null);
+          h('div', { class: 'kvgrid' },
+            kv('Gross', money0(a.gross)), kv('Fees', money0(a.fees)), kv('Net', money0(a.net)),
+            kv((s.basis || 'value') === 'value' ? 'Value out' : 'Cost out', money0(pr.recover)), kv('Profit', money0(a.profit) + (pr.recover ? ` (${Math.round(a.margin * 100)}%)` : ''), a.profit >= 0 ? 'pos' : 'neg'),
+            a.unsold ? h('div', { class: 'kv', title: `${a.unsold} unsold floors go back to stock` }, h('span', {}, 'To stock'), h('b', {}, `${a.unsold} · ${money0(a.unsoldCost)}`)) : null));
       }
     }
     const g = q('[data-glance]');
     if (g) {
       const kv = (k, v) => h('div', { class: 'kv' }, h('span', {}, k), h('b', {}, v));
       const exp = expand(s);
-      g.replaceChildren(
-        kv('Spots', String(t.spots)), kv('Hits / chases', `${t.hits} / ${t.chases}`), kv('Hit odds', t.hits ? '1 in ' + (t.spots / t.hits).toFixed(1).replace(/\.0$/, '') : '—'),
-        kv('Cost', money0(t.cost)), kv('Cost per spot', t.spots ? money(t.cost / t.spots) : '—'),
-        kv('Value', money0(t.val)), kv('Value per spot (private)', t.spots ? money(t.val / t.spots) : '—'),
-        kv('Rows in Whatnot', String(exp.length)),
+      g.replaceChildren(...[
+        kv('Spots', String(t.spots)), kv('Hits/chases', `${t.hits}/${t.chases}`), kv('Hit odds', t.hits ? '1 in ' + (t.spots / t.hits).toFixed(1).replace(/\.0$/, '') : '—'),
+        kv('Rows', String(exp.length)),
+        kv('Cost/spot', t.spots ? money(t.cost / t.spots) : '—'), kv('Value/spot', t.spots ? money(t.val / t.spots) : '—'),
+        (() => { const M = setMetal(s.rows, r => r.invId ? db.inv.items[r.invId] : null); return M.tot.silver ? kv('Silver', fmtOz(M.tot.silver)) : M.tot.gold ? kv('Gold', fmtOz(M.tot.gold)) : null; })(),
         (() => { const sl = s.rows.filter(r => filled(r) && isSlab(r)); const n = sl.reduce((a, r) => a + int(r.qty), 0), left = sl.reduce((a, r) => a + Math.max(0, int(r.qty) - int(r.sold)), 0);
           return h('div', { class: 'kv', title: n ? 'Rows with a grader (PCGS, NGC, ICG, INB…), "Genuine", or a grade like MS65:\n' + sl.map(r => `${int(r.qty)} × ${r.name}`).join('\n') : 'Counts rows that name a grader (PCGS, NGC, ICG, INB…), say "Genuine", or have a grade like MS65.' },
-            h('span', {}, 'Slabs'), h('b', {}, n ? `${n}${left !== n ? ` (${left} left)` : ''} · ${t.spots ? Math.round(n / t.spots * 100) : 0}% of spots` : '0')); })());
+            h('span', {}, 'Slabs'), h('b', {}, n ? `${n}${left !== n ? ` (${left} left)` : ''} · ${t.spots ? Math.round(n / t.spots * 100) : 0}%` : '0')); })()].filter(Boolean));
     }
     const mt = q('[data-metal]');
     if (mt) {
@@ -961,8 +1021,8 @@ export function start(root, opts = {}) {
     if (l) {
       const kv = (k, v) => h('div', { class: 'kv' }, h('span', {}, k), h('b', {}, v));
       l.replaceChildren(t.sold
-        ? h('div', {}, kv('Sold', `${t.sold} of ${t.spots}`), kv('Left', `${t.left} items`), kv('Cost left', money0(t.leftCost)), kv('Value left', money0(t.leftVal)))
-        : h('div', { class: 'note' }, 'Nothing marked sold yet.'));
+        ? h('div', { class: 'kvgrid' }, kv('Sold', `${t.sold}/${t.spots}`), kv('Left', `${t.left}`), kv('Cost left', money0(t.leftCost)), kv('Value left', money0(t.leftVal)))
+        : '');
     }
     const c = q('[data-checks]');
     const ch = checks(s);
@@ -975,6 +1035,12 @@ export function start(root, opts = {}) {
       }
     }
     if (c) c.replaceChildren(...ch.list.map(x => checkItem(s, x)));
+    const cs = q('[data-chksum]');
+    if (cs) {
+      const ne = ch.list.filter(x => x.level === 'err').length, nw = ch.list.filter(x => x.level === 'warn').length;
+      cs.className = 'chksum ' + (ne ? 'err' : nw ? 'warn' : 'ok');
+      cs.textContent = ne || nw ? ` · ${ne ? `${ne} error${ne > 1 ? 's' : ''}` : ''}${ne && nw ? ', ' : ''}${nw ? `${nw} warning${nw > 1 ? 's' : ''}` : ''}` : ' · all clear';
+    }
     // Show which numbers each numbered row gets (#4, or #5–6 for qty 2), to match labels on the items.
     const nums = {};
     for (const e of expand(s)) { const m = /#\s*0*(\d+)|No\. (\d+)/.exec(e.name); if (!m || !/numbered/.test(e.src)) continue; const k = +(m[1] || m[2]); (nums[e.row] = nums[e.row] || []).push(k); }
@@ -993,7 +1059,7 @@ export function start(root, opts = {}) {
       const n = Object.values(s.live.last || {}).reduce((a, b) => a + int(b), 0);
       out.push(h('div', { class: 'livebox' },
         h('b', {}, s.live.finished ? `Updated from your show: ${n} pulled` : `● Updating live from your show: ${n} pulled so far`),
-        h('div', { class: 'note' }, `Sold counts come straight from the extension (last at ${new Date(s.live.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}). Undo a pull in the extension and it comes off here too.`)));
+        h('div', { class: 'note', title: 'Sold counts come straight from the extension. Undo a pull there and it comes off here too.' }, `Sold updates live · last ${new Date(s.live.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`)));
     }
     if (res) {
       const names = Object.entries(res.sold).map(([id, n]) => { const r = s.rows.find(x => x.id === id); return r ? `${r.name} ${n}` : null; }).filter(Boolean);
@@ -1005,8 +1071,7 @@ export function start(root, opts = {}) {
           h('button', { class: 'btn small', onclick: () => { live.results = live.results.filter(r => r !== res); say({ type: 'resultsApplied', setId: s.id }); render(); } }, 'Dismiss'))));
     }
     if (live.ext) {
-      out.push(h('div', { class: 'note' }, 'Sends this set to the SetShark Studio extension. It logs every sale and reveal from your show\'s own data and tracks profit live.'));
-      out.push(h('button', { class: 'btn', style: 'width:100%;margin-top:6px', onclick: () => {
+      out.push(h('button', { class: 'btn small', style: 'width:100%', title: 'Sends this set to the SetShark Studio extension. It logs every sale and reveal from your show\'s own data, tracks profit, and updates Sold here live.', onclick: () => {
         const rows = expand(s);
         if (!rows.length) { toast('Add some items first.'); return; }
         const t = totals(s);
@@ -1014,7 +1079,7 @@ export function start(root, opts = {}) {
         if (t.sold) toast('Rows already marked sold were left out.');
       } }, 'Send to live tool'));
     } else {
-      out.push(h('div', { class: 'note' }, 'Install the SetShark Studio extension to log sales and hits automatically during the show.'));
+      out.push(h('div', { class: 'note' }, 'Install the SetShark Studio extension and Sold fills in live during the show.'));
     }
     return h('div', { 'data-live': true }, ...out);
   }
@@ -1101,6 +1166,28 @@ export function start(root, opts = {}) {
   say({ type: 'hello' });
 
   window.addEventListener('beforeunload', () => { if (saveTimer) { clearTimeout(saveTimer); try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch { /* ignore */ } } });
+  // Cloud sync (signed-in accounts with Studio cloud): the browser copy stays the working copy.
+  if (opts.cloud) {
+    sync = makeSync(opts.cloud, {
+      getDb: () => db,
+      setDb: d => {
+        const keep = db.current;
+        for (const k of Object.keys(db)) delete db[k];
+        Object.assign(db, d);
+        if (db.sets[keep]) db.current = keep;
+        if (!db.inv) db.inv = emptyInv(); if (!db.buys) db.buys = emptyBuys(); if (!db.shows) db.shows = emptyShows();
+        if (!db.order.length) { const n = newSet('New set'); db.sets[n.id] = n; db.order = [n.id]; db.current = n.id; }
+        try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch { /* ignore */ }
+        render();
+      },
+      localPhoto: id => idbPhoto(id),
+      savePhoto: (id, url) => idbSave(id, url),
+      status: (m, bad) => status(m, bad),
+      busy: () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || !!document.querySelector('.ssmodal'); }
+    });
+    status('Connecting to your account…');
+    sync.start();
+  }
   render();
-  return { db: () => db, render };
+  return { db: () => db, render, sync: () => sync };
 }

@@ -2,6 +2,27 @@
 // in the order they'll run. Shows can be saved as templates and stamped out again.
 export function emptyShows() { return { items: {}, order: [], templates: {}, tOrder: [] }; }
 
+// Whatnot settings for a set (Shows page and Set builder share these). Show defaults, each set can override.
+// Options come from the SetShark Studio extension (your own Whatnot lists) once it has them; until then, the known ones.
+// Shipping: Whatnot's shipping profiles are its weight classes ("Coin in Holder/Flip - 2oz"), so this is the set's shipping weight.
+export function wnKit(h, L) {
+  L = L || {};
+  const CATS = (L.cats && L.cats.length ? L.cats : [{ key: '245', categoryId: '245', productAttributeValues: [{ id: 'UHJvZHVjdEF0dHJpYnV0ZU5vZGU6MzQ4', value: 'Coins, U.S. currency' }], label: 'Coins › U.S. currency' }]);
+  const SHIPS = (L.ships && L.ships.length ? L.ships : [{ id: 'U2hpcHBpbmdQcm9maWxlTm9kZTo3MTA3MDM=', label: 'Coin in Holder/Flip - 2oz' }]);
+  const DEF = { type: 'AUCTION_SET', random: true, cat: CATS[0].key, ship: SHIPS[0].id, offers: true };
+  const wnOf = (sh, st) => ({ ...DEF, ...(sh && sh.wn || {}), ...(st && st.wn || {}) });
+  const sel = (label, value, opts, on, title) => h('label', { class: 'wnf', title: title || null }, h('span', {}, label), h('select', { class: 'txt', 'aria-label': label, onchange: e => on(e.target.value) }, ...opts.map(([v, t]) => h('option', { value: v, selected: String(v) === String(value) ? true : null }, t))));
+  const wnFields = (W, on) => [
+    sel('Type', W.type, [['AUCTION_SET', 'Auction'], ['BIN_INSTANT', 'Buy it now']], v => on({ type: v })),
+    sel('Randomizer', W.random ? 'on' : 'off', [['on', 'ON'], ['off', 'OFF']], v => on({ random: v === 'on' }), 'ON: each spot gets its item when it sells. OFF: sell the spots first, randomize later.'),
+    sel('Category', W.cat, CATS.map(c => [c.key, c.label]), v => on({ cat: v })),
+    sel('Shipping / weight', W.ship, SHIPS.map(c => [c.id, c.label]), v => on({ ship: v }), 'Whatnot\'s shipping profile for the set: it sets the package weight buyers pay shipping on.'),
+    sel('Offers', W.offers ? 'on' : 'off', [['on', 'On'], ['off', 'Off']], v => on({ offers: v === 'on' }))];
+  // What the extension gets for each set (it prefills its Load to Whatnot from this).
+  const wnPayload = (sh, st) => { const W = wnOf(sh, st); const c = CATS.find(x => x.key === W.cat) || CATS[0]; const sp = SHIPS.find(x => x.id === W.ship); return { type: W.type, random: W.random, price: +st.spotPrice || 0, categoryId: c.categoryId, productAttributeValues: c.productAttributeValues, shippingProfileId: W.ship, shippingLabel: sp ? sp.label : null, offers: W.offers }; };
+  return { CATS, SHIPS, DEF, wnOf, wnFields, wnPayload };
+}
+
 export function showsPage(ctx) {
   const { db, h, toast, persist, render, U } = ctx;
   const S = db.shows;
@@ -89,20 +110,8 @@ export function showsPage(ctx) {
 
   /* ---------- Whatnot settings: show defaults, each set can override ---------- */
   // Options come from the SetShark Studio extension (your own Whatnot lists) once it has them; until then, the known ones.
-  const L = ctx.wnLists && ctx.wnLists() || {};
-  const CATS = (L.cats && L.cats.length ? L.cats : [{ key: '245', categoryId: '245', productAttributeValues: [{ id: 'UHJvZHVjdEF0dHJpYnV0ZU5vZGU6MzQ4', value: 'Coins, U.S. currency' }], label: 'Coins › U.S. currency' }]);
-  const SHIPS = (L.ships && L.ships.length ? L.ships : [{ id: 'U2hpcHBpbmdQcm9maWxlTm9kZTo3MTA3MDM=', label: 'Coin in Holder/Flip - 2oz' }]);
-  const DEF = { type: 'AUCTION_SET', random: true, cat: CATS[0].key, ship: SHIPS[0].id, offers: true };
-  const wnOf = (sh, st) => ({ ...DEF, ...(sh && sh.wn || {}), ...(st && st.wn || {}) });
-  const sel = (label, value, opts, on, title) => h('label', { class: 'wnf', title: title || null }, h('span', {}, label), h('select', { class: 'txt', 'aria-label': label, onchange: e => on(e.target.value) }, ...opts.map(([v, t]) => h('option', { value: v, selected: String(v) === String(value) ? true : null }, t))));
-  const wnFields = (W, on) => [
-    sel('Type', W.type, [['AUCTION_SET', 'Auction'], ['BIN_INSTANT', 'Buy it now']], v => on({ type: v })),
-    sel('Randomizer', W.random ? 'on' : 'off', [['on', 'ON'], ['off', 'OFF']], v => on({ random: v === 'on' }), 'ON: each spot gets its item when it sells. OFF: sell the spots first, randomize later.'),
-    sel('Category', W.cat, CATS.map(c => [c.key, c.label]), v => on({ cat: v })),
-    sel('Shipping', W.ship, SHIPS.map(c => [c.id, c.label]), v => on({ ship: v })),
-    sel('Offers', W.offers ? 'on' : 'off', [['on', 'On'], ['off', 'Off']], v => on({ offers: v === 'on' }))];
-  // What the extension gets for each set (it prefills its Load to Whatnot from this).
-  ctx.wnPayload = (sh, st) => { const W = wnOf(sh, st); const c = CATS.find(x => x.key === W.cat) || CATS[0]; return { type: W.type, random: W.random, price: +st.spotPrice || 0, categoryId: c.categoryId, productAttributeValues: c.productAttributeValues, shippingProfileId: W.ship, offers: W.offers }; };
+  const { wnOf, wnFields, wnPayload } = wnKit(h, ctx.wnLists && ctx.wnLists());
+  ctx.wnPayload = wnPayload;
 
   const sh = U.sel && S.items[U.sel];
   const fmtWhen = w => w ? new Date(w).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'No date set';

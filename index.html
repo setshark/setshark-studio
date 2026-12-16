@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="studio.css?v=202612141549">
+<link rel="stylesheet" href="studio.css?v=202612160821">
 </head>
 <body>
 <div id="gate" class="gate">
@@ -42,6 +42,8 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js';
+import { getFirestore, collection, doc, getDocs, query, where, writeBatch, onSnapshot } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+import { getStorage, ref, uploadString, getBlob } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-storage.js';
 // Always run the newest version: the page itself can be kept by the browser for up to 10 minutes,
 // so it asks for version.json fresh and loads the app files for that version.
 const VER = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(j => j.v).catch(() => String(Date.now()));
@@ -55,6 +57,7 @@ const app = initializeApp({
   apiKey: 'AIzaSyB7PYzNW1opjbjbysp63AbkjW_bjiQzKJQ',
   authDomain: 'setshark-7c145.firebaseapp.com',
   projectId: 'setshark-7c145',
+  storageBucket: 'setshark-7c145.firebasestorage.app',
   appId: '1:788779450444:web:c25a20890089cdef34b4e9'
 });
 const auth = getAuth(app);
@@ -71,6 +74,30 @@ const api = {
   async identify(dataUrl) { try { return (await call('studioIdentify', 60000)({ image: dataUrl })).data; } catch (e) { throw fnError(e); } },
   async comps(item) { try { return (await call('studioComps', 300000)({ item })).data; } catch (e) { throw fnError(e); } }
 };
+// Cloud save for Studio: your records in Firestore (studio/{uid}/rec), photos in Storage (studio/{uid}/photos).
+const fsdb = getFirestore(app), bucket = getStorage(app);
+function cloudFor(uid) {
+  const col = collection(fsdb, 'studio', uid, 'rec');
+  return {
+    uid,
+    async list(since) { return (await getDocs(query(col, where('u', '>', since)))).docs.map(d => d.data()); },
+    async write(list) {
+      for (let i = 0; i < list.length; i += 400) {
+        const b = writeBatch(fsdb);
+        for (const r of list.slice(i, i + 400)) b.set(doc(col, r.k), r);
+        await b.commit();
+      }
+    },
+    listen(since, cb) { return onSnapshot(query(col, where('u', '>', since)), snap => cb(snap.docChanges().filter(c => c.type !== 'removed').map(c => c.doc.data())), () => {}); },
+    async putPhoto(id, dataUrl) { await uploadString(ref(bucket, `studio/${uid}/photos/${id}`), dataUrl, 'data_url'); },
+    async getPhoto(id) {
+      try {
+        const blob = await getBlob(ref(bucket, `studio/${uid}/photos/${id}`));
+        return await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(blob); });
+      } catch (e) { if (String(e && e.code).includes('object-not-found')) return null; throw e; }
+    }
+  };
+}
 const $ = id => document.getElementById(id);
 const show = (id, on) => $(id).classList.toggle('hidden', !on);
 const err = m => { $('gerr').textContent = m || ''; };
@@ -105,7 +132,7 @@ onAuthStateChanged(auth, user => {
   show('gate', false); show('app', true);
   if (!started) {
     started = true;
-    start($('app'), { user: user.email, onSignOut: () => signOut(auth), api });
+    start($('app'), { user: user.email, onSignOut: () => signOut(auth), api, cloud: cloudFor(user.uid) });
   }
 });
 
