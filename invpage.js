@@ -1,11 +1,11 @@
 // SetShark Studio: Inventory page (stock table + auto-build a set). Uses the shared db from app.js.
-import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf, perOf, qtyU, fmtUnits, guessPer, pieceName, swapOptions, swapRow, swapMenu } from './inventory.js?v=202612160821';
-import { pricing } from './app.js?v=202612160821';
-import { getPhoto, openEbay } from './scan.js?v=202612160821';
-import { ebayQuery, soldUrl } from './ebay.js?v=202612160821';
-import { resizableColumns } from './cols.js?v=202612160821';
-import { rollup } from './insights.js?v=202612160821';
-import { metalOf, fmtOz } from './metal.js?v=202612160821';
+import { stock, invTotals, addToInv, newItem, autoBuild, CATEGORIES, guessCat, filterOptions, matches, traitsOf, perOf, qtyU, fmtUnits, guessPer, pieceName, swapOptions, swapRow, swapMenu } from './inventory.js?v=202612160831';
+import { pricing } from './app.js?v=202612160831';
+import { getPhoto, openEbay } from './scan.js?v=202612160831';
+import { ebayQuery, soldUrl } from './ebay.js?v=202612160831';
+import { resizableColumns } from './cols.js?v=202612160831';
+import { rollup } from './insights.js?v=202612160831';
+import { metalOf, fmtOz } from './metal.js?v=202612160831';
 
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));

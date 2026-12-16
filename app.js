@@ -1,20 +1,34 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612160821';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X, autoBuild } from './inventory.js?v=202612160821';
-import { ebayComp } from './ebay.js?v=202612160821';
-import { setMetal, fmtOz } from './metal.js?v=202612160821';
-import { resizableColumns } from './cols.js?v=202612160821';
-import { showsPage, emptyShows, wnKit } from './showpage.js?v=202612160821';
-import { makeSync } from './cloud.js?v=202612160821';
-import { getPhoto as idbPhoto, savePhoto as idbSave } from './scan.js?v=202612160821';
-import { invPage } from './invpage.js?v=202612160821';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612160821';
-import { emptyBuys, importWins } from './purchases.js?v=202612160821';
-import { insightsPage } from './insights.js?v=202612160821';
+import { mountScan } from './scan.js?v=202612160831';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X, autoBuild } from './inventory.js?v=202612160831';
+import { ebayComp } from './ebay.js?v=202612160831';
+import { setMetal, fmtOz } from './metal.js?v=202612160831';
+import { resizableColumns } from './cols.js?v=202612160831';
+import { showsPage, emptyShows, wnKit } from './showpage.js?v=202612160831';
+import { makeSync } from './cloud.js?v=202612160831';
+import { getPhoto as idbPhoto, savePhoto as idbSave } from './scan.js?v=202612160831';
+import { invPage } from './invpage.js?v=202612160831';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612160831';
+import { emptyBuys, importWins } from './purchases.js?v=202612160831';
+import { insightsPage } from './insights.js?v=202612160831';
 
-const STORE_KEY = 'ssStudio.v1';
+// Each signed-in account keeps its own browser copy. The first account to sign in on this browser takes over
+// the copy from before accounts were kept apart (ssStudio.v1); any other account starts empty.
+let STORE_KEY = 'ssStudio.v1';
+function useAccount(uid) {
+  if (!uid) return;
+  const mine = 'ssStudio.v1.' + uid;
+  try {
+    if (!localStorage.getItem(mine)) {
+      const owner = localStorage.getItem('ssStudio.owner');
+      const old = localStorage.getItem('ssStudio.v1');
+      if (old && (!owner || owner === uid)) { localStorage.setItem(mine, old); localStorage.setItem('ssStudio.owner', uid); }
+    }
+  } catch { /* storage full: carry on with what's there */ }
+  STORE_KEY = mine;
+}
 const PREF_KEY = 'ssStudio.prefs';
 const COLS = ['name', 'desc', 'qty', 'cost', 'val', 'type', 'sold'];
 const TYPES = ['Chase', 'Hit', 'Floor'];
@@ -291,6 +305,7 @@ function savePrefs(p) { try { localStorage.setItem(PREF_KEY, JSON.stringify(p));
 /* ---------------- UI ---------------- */
 
 export function start(root, opts = {}) {
+  useAccount(opts.cloud && opts.cloud.uid);
   let db = load();
   if (!db) {
     const s = newSet('My first set');
@@ -586,6 +601,38 @@ export function start(root, opts = {}) {
     if (!db.sets[db.current]) db.current = db.order[0];
     persist(true); render(); toast(ids.length === 1 ? 'Set deleted.' : `${ids.length} sets deleted.`);
     return true;
+  }
+  // Restore points (cloud): list, save one now, restore one (a copy of now is saved first, so it can be undone).
+  async function restorePoints() {
+    if (!sync) return;
+    document.querySelectorAll('.ssmodal').forEach(m => m.remove());
+    const list = h('div', { class: 'mslist' }, h('div', { class: 'note', style: 'padding:10px' }, 'Loading…'));
+    const close = () => m.remove();
+    const label = k => ({ daily: 'Daily', manual: 'Saved by you', 'before-restore': 'Before a restore' })[k] || k;
+    const fill = async () => {
+      try {
+        const all = await sync.snapshots.list();
+        list.replaceChildren(...(all.length ? all.map(x => h('div', { class: 'msrow', style: 'grid-template-columns:1fr 140px 90px;cursor:default' },
+          h('span', { class: 'msname' }, new Date(x.at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })),
+          h('span', { class: 'note' }, label(x.kind)),
+          h('button', { class: 'btn small', onclick: async e => {
+            if (!confirm(`Go back to how Studio was on ${new Date(x.at).toLocaleString()}? Everything changes back on all your devices. A copy of right now is saved first, so you can undo this.`)) return;
+            e.target.disabled = true; e.target.textContent = 'Restoring…';
+            try { await sync.snapshots.restore(x.name); close(); toast('Restored. A restore point of how it was just before is saved too.'); }
+            catch (err) { e.target.disabled = false; e.target.textContent = 'Restore'; toast((err && err.message) || 'Couldn\'t restore. Try again.'); }
+          } }, 'Restore'))) : [h('div', { class: 'note', style: 'padding:10px' }, 'No restore points yet. The first one is saved automatically today.')]));
+      } catch { list.replaceChildren(h('div', { class: 'note', style: 'padding:10px' }, 'Couldn\'t reach your account. Try again in a moment.')); }
+    };
+    const m = h('div', { class: 'ssmodal', onclick: e => { if (e.target === m) close(); } },
+      h('div', { class: 'ssmbox' },
+        h('div', { class: 'row' }, h('h3', { style: 'margin:0;flex:1' }, 'Restore points'), h('button', { class: 'x', onclick: close, 'aria-label': 'Close' }, '×')),
+        h('div', { class: 'note', style: 'margin:4px 0 8px' }, 'A copy of all your sets, shows and inventory, saved to your account once a day and whenever you save one. The newest 30 are kept.'),
+        list,
+        h('div', { class: 'row', style: 'margin-top:10px' }, h('span', { style: 'flex:1' }),
+          h('button', { class: 'btn primary', onclick: async e => { e.target.disabled = true; try { await sync.snapshots.save(); toast('Restore point saved.'); await fill(); } catch { toast('Couldn\'t save. Try again.'); } e.target.disabled = false; } }, 'Save a restore point now'),
+          h('button', { class: 'btn', onclick: close }, 'Close'))));
+    document.body.append(m);
+    fill();
   }
   function manageSets() {
     document.querySelectorAll('.ssmodal').forEach(m => m.remove());
@@ -903,7 +950,8 @@ export function start(root, opts = {}) {
         } catch { toast('That isn\'t a SetShark Studio backup.'); }
       }) }, 'Restore'), ' · ',
       h('button', { class: 'lk', onclick: () => { const e = exampleSet(); db.sets[e.id] = e; db.order.unshift(e.id); db.current = e.id; persist(true); render(); } }, 'Example set'),
-      h('span', {}, ' · saved in this browser only'));
+      sync ? [' · ', h('button', { class: 'lk', onclick: () => restorePoints() }, 'Restore points')] : null,
+      h('span', {}, sync ? ' · saved to your account and this browser' : ' · saved in this browser only'));
   }
   function infoCards(s, wide) {
     const seg = (cur, opts, on) => h('div', { class: 'seg seg-sm' }, ...opts.map(([k, l, t]) => h('button', { class: cur === k ? 'on' : '', title: t || null, onclick: () => on(k) }, l)));

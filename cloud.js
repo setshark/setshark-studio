@@ -149,9 +149,43 @@ export function makeSync(adapter, app, opts = {}) {
     if (apply(l)) app.status('Updated from your other device', false, 'cloud');
   }
 
+  // Restore points: the whole Studio copy saved as one file in your account. Once a day automatically
+  // (the first sync of the day), whenever you ask, and just before a restore. Kept: the newest 30.
+  const KEEP = 30;
+  const stamp = (kind, t = new Date()) => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}_${String(t.getHours()).padStart(2, '0')}${String(t.getMinutes()).padStart(2, '0')}${String(t.getSeconds()).padStart(2, '0')}_${kind}.json`;
+  const today = () => stamp('x').slice(0, 10);
+  async function snapSave(kind) {
+    if (!adapter.putSnap) return null;
+    const name = stamp(kind);
+    await adapter.putSnap(name, JSON.stringify({ app: 'SetShark Studio', v: 1, at: Date.now(), kind, ...app.getDb() }));
+    if (kind === 'daily') { S.snapDay = today(); save(); }
+    try { const all = (await adapter.listSnaps()).sort().reverse(); for (const old of all.slice(KEEP)) await adapter.delSnap(old); } catch { /* tidy next time */ }
+    return name;
+  }
+  async function snapDaily() { if (S.snapDay !== today()) { try { await snapSave('daily'); } catch { /* try again later */ } } }
+  const snapshots = {
+    async list() {
+      const names = (await adapter.listSnaps()).sort().reverse();
+      return names.map(n => { const m = /^(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})(\d{2})_(\w+)\.json$/.exec(n); return { name: n, at: m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : 0, kind: m ? m[7] : '' }; });
+    },
+    save: () => snapSave('manual'),
+    async restore(name) {
+      const text = await adapter.getSnap(name);
+      const d = JSON.parse(text);
+      if (!d || !d.sets || !d.order) throw new Error('That restore point can\'t be read.');
+      await snapSave('before-restore');                      // so the restore itself can be undone
+      const { app: _a, v: _v, at: _t, kind: _k, ...db } = d;
+      app.setDb(db, 'restore');
+      await run();                                           // sends the restored copy to your account and other devices
+      return true;
+    }
+  };
+
   return {
+    snapshots,
     async start() {
       await run();
+      snapDaily();
       try { unsub = adapter.listen(Math.max(S.since, now() - 60000), onRemote); } catch { /* sync still runs on each save */ }
       window.addEventListener('online', () => queue());
     },

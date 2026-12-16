@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="studio.css?v=202612160821">
+<link rel="stylesheet" href="studio.css?v=202612160831">
 </head>
 <body>
 <div id="gate" class="gate">
@@ -43,7 +43,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/fireba
 import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js';
 import { getFirestore, collection, doc, getDocs, query, where, writeBatch, onSnapshot } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
-import { getStorage, ref, uploadString, getBlob } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-storage.js';
+import { getStorage, ref, uploadString, getBlob, listAll, deleteObject } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-storage.js';
 // Always run the newest version: the page itself can be kept by the browser for up to 10 minutes,
 // so it asks for version.json fresh and loads the app files for that version.
 const VER = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(j => j.v).catch(() => String(Date.now()));
@@ -90,6 +90,10 @@ function cloudFor(uid) {
     },
     listen(since, cb) { return onSnapshot(query(col, where('u', '>', since)), snap => cb(snap.docChanges().filter(c => c.type !== 'removed').map(c => c.doc.data())), () => {}); },
     async putPhoto(id, dataUrl) { await uploadString(ref(bucket, `studio/${uid}/photos/${id}`), dataUrl, 'data_url'); },
+    async putSnap(name, text) { await uploadString(ref(bucket, `studio/${uid}/snapshots/${name}`), text, 'raw', { contentType: 'application/json' }); },
+    async listSnaps() { return (await listAll(ref(bucket, `studio/${uid}/snapshots`))).items.map(i => i.name); },
+    async getSnap(name) { return await (await getBlob(ref(bucket, `studio/${uid}/snapshots/${name}`))).text(); },
+    async delSnap(name) { await deleteObject(ref(bucket, `studio/${uid}/snapshots/${name}`)); },
     async getPhoto(id) {
       try {
         const blob = await getBlob(ref(bucket, `studio/${uid}/photos/${id}`));
