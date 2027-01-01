@@ -15,17 +15,22 @@ export const WIDGETS = [
   ['odds', 'Next-spot odds'], ['fiar', 'F.I.A.R.'], ['hits', 'Hits left'], ['chases', 'Chases left'],
   ['spots', 'Spots left'], ['pace', 'Chase pace'], ['last', 'Last chase hit'], ['gw', 'Giveaway entries'],
 ];
-// Defaults keep clear of the held item (middle) and its name tag: stats stack top right, F.I.A.R. and the rest top left.
+// Where viewers can't see: Whatnot's header (top) and chat + buttons (bottom), and on phones the sides. The app fits
+// the 9:16 stream to the phone's height, so a narrower phone (iPhone ~19.5:9) loses ~9% each side; tall Androids ~10%.
+export const SAFE = { side: 10, top: 9, bottom: 25 };   // % of the stream
+// Defaults sit inside the safe area and clear of the held item (middle) and its name tag:
+// odds + F.I.A.R. across the top, the three counts in a row under them, the optional three below the name tag.
 export const W0 = {
-  odds: { on: true, x: 70, y: 10, fmt: 'odds' },
-  hits: { on: true, x: 70, y: 17.5 },
-  chases: { on: true, x: 70, y: 25 },
-  spots: { on: true, x: 70, y: 32.5 },
-  fiar: { on: true, x: 3, y: 10, when: 'near', within: 1 },
-  pace: { on: false, x: 3, y: 18.5 },
-  last: { on: false, x: 3, y: 25 },
-  gw: { on: false, x: 3, y: 31.5 },
+  fiar: { on: true, x: 11, y: 10, when: 'near', within: 1 },
+  odds: { on: true, x: 58, y: 10, fmt: 'odds' },
+  hits: { on: true, x: 11, y: 21.5 },
+  chases: { on: true, x: 38, y: 21.5 },
+  spots: { on: true, x: 65, y: 21.5 },
+  pace: { on: false, x: 10, y: 40 },
+  last: { on: false, x: 68, y: 40 },
+  gw: { on: false, x: 68, y: 50 },
 };
+const OLD_W0 = { odds: [70, 10], hits: [70, 17.5], chases: [70, 25], spots: [70, 32.5], fiar: [3, 10], pace: [3, 18.5], last: [3, 25], gw: [3, 31.5] };
 
 export function newTemplate(name) {
   return {
@@ -37,6 +42,7 @@ export function newTemplate(name) {
     widgets: JSON.parse(JSON.stringify(W0)),
     mode: 'surprise', pinOnHold: false,
     tuning: { onPct: 65, fall: 'normal', hands: true },
+    safeV: 1,
     updated: Date.now(),
   };
 }
@@ -60,10 +66,13 @@ export function ensureOverlay(db) {
     for (const [k, v] of Object.entries(base)) if (t[k] === undefined) { t[k] = JSON.parse(JSON.stringify(v)); changed = true; }
     for (const tier of TIERS) if (!t.effects[tier]) { t.effects[tier] = base.effects[tier]; changed = true; }
     for (const [k] of WIDGETS) {
-      if (!t.widgets[k]) { t.widgets[k] = { ...W0[k] }; changed = true; }
+      if (!t.widgets[k]) { t.widgets[k] = { ...W0[k], s: 1 }; changed = true; }
+      if (t.widgets[k].s === undefined) { t.widgets[k].s = 1; changed = true; }
       else for (const [kk, vv] of Object.entries(W0[k])) if (t.widgets[k][kk] === undefined) { t.widgets[k][kk] = vv; changed = true; }
     }
     t.tuning = { ...base.tuning, ...(t.tuning || {}) };
+    // Boxes still at the first defaults (some past the phone's cut-off edge) move to the safe-area defaults.
+    if (!t.safeV) { for (const [k, xy] of Object.entries(OLD_W0)) { const w = t.widgets[k]; if (w && w.x === xy[0] && w.y === xy[1]) { w.x = W0[k].x; w.y = W0[k].y; } } t.safeV = 1; changed = true; }
   }
   return changed;
 }
