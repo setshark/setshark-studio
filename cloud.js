@@ -43,7 +43,7 @@ export function fromRecords(R) {
   if (!db.sets[db.current]) db.current = db.order[0] || null;
   return db;
 }
-const photoIds = v => { const out = new Set(); const walk = o => { if (!o || typeof o !== 'object') return; for (const [k, x] of Object.entries(o)) { if (k === 'photo' && typeof x === 'string' && x) out.add(x); else if (x && typeof x === 'object') walk(x); } }; walk(v); return out; };
+const photoIds = v => { const out = new Set(); const walk = o => { if (!o || typeof o !== 'object') return; for (const [k, x] of Object.entries(o)) { if ((k === 'photo' || k === 'photoBack') && typeof x === 'string' && x) out.add(x); else if (x && typeof x === 'object') walk(x); } }; walk(v); return out; };
 
 // adapter: { uid, list(sinceMs) -> [{k,d,u,dev,del}], write([{k,d?,u,dev,del?}]), listen(sinceMs, cb) -> unsubscribe,
 //            putPhoto(id, dataUrl), getPhoto(id) -> dataUrl|null }

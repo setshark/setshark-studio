@@ -7,6 +7,7 @@
 //   free   = onHand − inSets  (can go negative: more promised to sets than you have)
 // So Sold counts typed in the set builder or applied from the live tool update stock with no extra step.
 
+import { newCode } from './labels.js?v=202612312136';
 export const CATEGORIES = ['Coins', 'Bullion', 'Currency', 'Cards', 'Collectibles', 'Other'];
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));
@@ -92,7 +93,7 @@ export const keyOf = (name, desc) => ((name || '') + '|' + (desc || '')).toLower
 export function emptyInv() { return { items: {}, order: [] }; }
 export function newItem(d = {}) {
   const t = Date.now();
-  return { id: uid(), name: '', desc: '', cat: '', tags: '', qty: 0, cost: '', val: '', loc: '', notes: '', photo: null, comp: null, added: t, updated: t, ...d };
+  return { id: uid(), code: newCode(), name: '', desc: '', cat: '', tags: '', qty: 0, cost: '', val: '', loc: '', notes: '', photo: null, comp: null, added: t, updated: t, ...d };
 }
 
 export function stock(inv, sets) {
@@ -167,11 +168,12 @@ export function addToInv(inv, d) {
     if (d.cert) hit.certs = [...new Set([...(hit.certs || []), String(d.cert).toUpperCase()])];
     if (hit.val === '' && d.val !== '' && d.val !== undefined) hit.val = d.val;
     if (!hit.photo && d.photo) hit.photo = d.photo;
+    if (!hit.photoBack && d.photoBack) hit.photoBack = d.photoBack;
     if (d.comp) hit.comp = d.comp;
     hit.updated = Date.now();
     return { item: hit, merged: true };
   }
-  const it = newItem({ name: d.name || '', desc: d.desc || '', cat: d.cat || guessCat(d.name + ' ' + (d.desc || '')), qty: qtyU(d.qty) || 1, per: d.per || guessPer(d.name) || '', unit: d.unit || (guessPer(d.name) ? (/tube/i.test(d.name) ? 'tube' : 'roll') : ''), cost: d.cost ?? '', val: d.val ?? '', photo: d.photo || null, comp: d.comp || null, certs: d.cert ? [String(d.cert).toUpperCase()] : [] });
+  const it = newItem({ name: d.name || '', desc: d.desc || '', cat: d.cat || guessCat(d.name + ' ' + (d.desc || '')), qty: qtyU(d.qty) || 1, per: d.per || guessPer(d.name) || '', unit: d.unit || (guessPer(d.name) ? (/tube/i.test(d.name) ? 'tube' : 'roll') : ''), cost: d.cost ?? '', val: d.val ?? '', photo: d.photo || null, ...(d.photoBack ? { photoBack: d.photoBack } : {}), comp: d.comp || null, certs: d.cert ? [String(d.cert).toUpperCase()] : [] });
   inv.items[it.id] = it; inv.order.unshift(it.id);
   return { item: it, merged: false };
 }

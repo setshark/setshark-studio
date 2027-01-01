@@ -1,18 +1,22 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612160831';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X, autoBuild } from './inventory.js?v=202612160831';
-import { ebayComp } from './ebay.js?v=202612160831';
-import { setMetal, fmtOz } from './metal.js?v=202612160831';
-import { resizableColumns } from './cols.js?v=202612160831';
-import { showsPage, emptyShows, wnKit } from './showpage.js?v=202612160831';
-import { makeSync } from './cloud.js?v=202612160831';
-import { getPhoto as idbPhoto, savePhoto as idbSave } from './scan.js?v=202612160831';
-import { invPage } from './invpage.js?v=202612160831';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612160831';
-import { emptyBuys, importWins } from './purchases.js?v=202612160831';
-import { insightsPage } from './insights.js?v=202612160831';
+import { mountScan } from './scan.js?v=202612312136';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X, autoBuild } from './inventory.js?v=202612312136';
+import { ebayComp } from './ebay.js?v=202612312136';
+import { setMetal, fmtOz } from './metal.js?v=202612312136';
+import { resizableColumns } from './cols.js?v=202612312136';
+import { showsPage, emptyShows, wnKit } from './showpage.js?v=202612312136';
+import { makeSync } from './cloud.js?v=202612312136';
+import { getPhoto as idbPhoto, savePhoto as idbSave } from './scan.js?v=202612312136';
+import { invPage } from './invpage.js?v=202612312136';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202612312136';
+import { emptyBuys, importWins } from './purchases.js?v=202612312136';
+import { insightsPage } from './insights.js?v=202612312136';
+import { labelsPage } from './labelspage.js?v=202612312136';
+import { overlayPage } from './overlaypage.js?v=202612312136';
+import { isCode, findByCode, ensureCodes } from './labels.js?v=202612312136';
+import { certFromBarcode, keyOf } from './inventory.js?v=202612312136';
 
 // Each signed-in account keeps its own browser copy. The first account to sign in on this browser takes over
 // the copy from before accounts were kept apart (ssStudio.v1); any other account starts empty.
@@ -307,6 +311,7 @@ function savePrefs(p) { try { localStorage.setItem(PREF_KEY, JSON.stringify(p));
 export function start(root, opts = {}) {
   useAccount(opts.cloud && opts.cloud.uid);
   let db = load();
+  if (ensureCodes(db.inv)) { try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch { /* saved on the next change */ } }   // every item gets a SetShark code
   if (!db) {
     const s = newSet('My first set');
     db = { sets: { [s.id]: s }, order: [s.id], current: s.id };
@@ -317,8 +322,8 @@ export function start(root, opts = {}) {
   if (!db.buys) db.buys = emptyBuys();
   if (!db.learn) db.learn = { sets: [], importedAt: null };
   if (!db.shows) db.shows = emptyShows();
-  let page = ['inv', 'ord', 'ins', 'shows'].includes(P.page) ? P.page : 'sets';
-  const invUI = {}, ordUI = {}, insUI = {}, showUI = {};
+  let page = ['inv', 'ord', 'ins', 'shows', 'lbl', 'ovl'].includes(P.page) ? P.page : 'sets';
+  const invUI = {}, ordUI = {}, insUI = {}, showUI = {}, lblUI = {}, ovlUI = {};
   let invPick = false, invPickQ = '';
   let saveTimer = null, saveFailed = false;
   let sync = null;
@@ -352,6 +357,7 @@ export function start(root, opts = {}) {
       try {
         cur().updated = Date.now();
         localStorage.setItem(STORE_KEY, JSON.stringify(db));
+        try { pushOverlay(); } catch { /* not ready yet */ }
         if (saveFailed) { saveFailed = false; status('Saved'); }
         else status(sync ? 'Saving to your account…' : 'Saved');
         if (sync) sync.queue();
@@ -433,6 +439,8 @@ export function start(root, opts = {}) {
     if (page === 'inv') { root.replaceChildren(topBar(s), invPage(invCtx)); return; }
     if (page === 'ord') { root.replaceChildren(topBar(s), ordPage({ ...invCtx, ui: ordUI })); return; }
     if (page === 'ins') { root.replaceChildren(topBar(s), insightsPage({ ...invCtx, ui: insUI })); return; }
+    if (page === 'lbl') { root.replaceChildren(topBar(s), labelsPage({ ...invCtx, ui: lblUI })); return; }
+    if (page === 'ovl') { root.replaceChildren(topBar(s), overlayPage({ ...invCtx, ui: ovlUI })); return; }
     if (page === 'shows') {
       for (const id of db.shows.order) { const sh = db.shows.items[id]; sh.sets = sh.sets.filter(x => db.sets[x]); }   // drop deleted sets
       root.replaceChildren(topBar(s), showsPage({ db, h, toast, persist: now => persist(now), render: () => render(), U: showUI, stock, autoBuild, totals, pricing,
@@ -456,7 +464,7 @@ export function start(root, opts = {}) {
   function scanButton() {
     return opts.api ? h('button', { class: 'btn' + (scanOpen ? ' primary' : ''), onclick: () => {
       scanOpen = !scanOpen;
-      if (scanOpen && !scanUI) scanUI = mountScan(scanHost, { api: compsApi, onAdd: d => page === 'inv' ? addScannedInv(d) : page === 'ord' ? addScannedOrd(d) : addScanned(d), onUndo: undoScanned, onRecomp: recompScanned, knownComp, toast, h, findCert });
+      if (scanOpen && !scanUI) scanUI = mountScan(scanHost, { api: compsApi, onAdd: d => page === 'inv' ? addScannedInv(d) : page === 'ord' ? addScannedOrd(d) : addScanned(d), onUndo: undoScanned, onRecomp: recompScanned, onBack: backScanned, knownComp, toast, h, findCert, inv: invScan });
       if (!scanOpen && scanUI) { scanUI.destroy(); scanUI = null; scanHost.replaceChildren(); }
       render();
     } }, scanOpen ? 'Close scanner' : (page === 'inv' ? 'Scan into inventory' : page === 'ord' ? 'Scan items received' : 'Scan items')) : null;
@@ -487,6 +495,14 @@ export function start(root, opts = {}) {
     for (const id of db.inv.order) { const it = db.inv.items[id]; if (it && it.comp && it.comp.estimate !== null && it.comp.estimate !== undefined && it.comp.at && Date.now() - it.comp.at < 7 * 864e5 && sameItem(it, d)) return it.comp; }
     return null;
   }
+  // A back photo arrived after the item was added (or was taken back off): put it on what the scan added to.
+  function backScanned(res, pid, invItem) {
+    const put = o => { if (!o) return; if (pid) o.photoBack = o.photoBack || pid; else delete o.photoBack; };
+    if (invItem) put(db.inv.items[invItem.id]);
+    else if (res && res.kind === 'inv') put(db.inv.items[res.id]);
+    else if (res && res.kind === 'set') { const st = db.sets[res.set]; put(st && st.rows.find(x => x.id === res.row)); }
+    persist();
+  }
   // A scanned card's comps were re-checked after it was added: update the row it went to.
   function recompScanned(res, c) {
     if (!res) return;
@@ -496,6 +512,60 @@ export function start(root, opts = {}) {
     persist(); render(); toast(`Value updated to ${money(c.estimate)}.`);
   }
   // Undo one scanned add (the Scanned list's "Undo add"). Returns true when done.
+  // "From my inventory" scanning (Set builder): look items up in stock instead of identifying and pricing them.
+  const invScan = {
+    on: () => page === 'sets' && (P.scanInv !== undefined ? !!P.scanInv : db.inv.order.length > 0),
+    set: v => { P.scanInv = v; savePrefs(P); },
+    byCert: c => { for (const id of db.inv.order) { const it = db.inv.items[id]; if (it && hasCert(it.certs, c)) return it; } return null; },
+    byUpc: u => db.inv.order.map(id => db.inv.items[id]).find(it => it && it.upc && String(it.upc).replace(/\D/g, '') === u) || null,
+    match(d) {
+      const S = stock(db.inv, db.sets);
+      return db.inv.order.map(id => db.inv.items[id]).filter(it => it && !it.noSets && (keyOf(it.name, it.desc) === keyOf(d.name, d.desc) || sameItem(it, d)))
+        .sort((a, b) => ((S[b.id] || {}).free || 0) - ((S[a.id] || {}).free || 0));
+    },
+    // Barcodes read in one photo: a SetShark label, the slab's own cert barcode, a product UPC.
+    fromCodes(raws) {
+      const R = (raws || []).map(x => String(x).trim()).filter(Boolean);
+      const code = R.map(x => x.toUpperCase()).find(isCode);
+      const certs = R.filter(x => !isCode(x.toUpperCase()) && (x.replace(/\D/g, '').length >= 6)).map(x => certFromBarcode(x));
+      const upc = R.map(x => x.replace(/\D/g, '')).find(x => /^\d{12,13}$/.test(x)) || '';
+      if (code) {
+        const item = findByCode(db.inv, code);
+        if (!item) return null;
+        const own = item.certs || [];
+        if (own.length) {
+          const slab = certs.find(c => !(item.upc && String(item.upc).replace(/\D/g, '') === c.replace(/\D/g, '')));
+          if (slab) {
+            if (hasCert(own, slab)) return { item, cert: own.find(c => certKey(c) === certKey(slab)), how: 'label', check: '✓ cert matches' };
+            return { mismatch: true, item, slabCert: slab, slabItem: invScan.byCert(slab), labelCert: own.length === 1 ? own[0] : '' };
+          }
+          // No slab barcode in view: take the first of this item's certs not already in the set.
+          const usedC = new Set(cur().rows.flatMap(r => r.certs || []).map(certKey));
+          return { item, cert: own.find(c => !usedC.has(certKey(c))) || '', how: 'label' };
+        }
+        if (item.upc && upc) return { item, cert: '', how: 'label', check: String(item.upc).replace(/\D/g, '') === upc ? '✓ UPC matches' : '⚠ box UPC differs from the label' };
+        return { item, cert: '', how: 'label' };
+      }
+      for (const c of certs) { const item = invScan.byCert(c); if (item) return { item, cert: c, how: 'slab cert' }; }
+      if (upc) { const item = invScan.byUpc(upc); if (item) return { item, cert: '', how: 'UPC' }; }
+      return null;
+    },
+    add(item, cert, how) {
+      const s = cur();
+      let r = s.rows.find(x => x.invId === item.id), merged = !!r;
+      if (r) { r.qty = int(r.qty) + 1; if (cert) r.certs = [...(r.certs || []), cert]; }
+      else {
+        r = { ...blankRow(), ...swapRow(blankRow(), item), qty: 1, certs: cert ? [cert] : [] };
+        let at = s.rows.length; while (at > 0 && !filled(s.rows[at - 1])) at--;
+        s.rows.splice(at, 0, r);
+        if (filled(s.rows[s.rows.length - 1])) s.rows.push(blankRow());
+      }
+      persist(); render();
+      const left = (stock(db.inv, db.sets)[item.id] || {}).free;
+      toast(`${item.name || 'Item'} from inventory${merged ? `: now ${r.qty} in this set` : ''}.`);
+      return { merged, kind: 'set', set: s.id, row: r.id, cert: cert || '', left };
+    }
+  };
   function undoScanned(res) {
     if (!res || res.repeat) return !!res;
     const dropCert = o => { if (res.cert && o.certs) o.certs = o.certs.filter(c => certKey(c) !== certKey(res.cert)); };
@@ -577,7 +647,7 @@ export function start(root, opts = {}) {
     return h('div', { class: 'bar' },
       h('div', { class: 'logo' }, h('i')),
       h('span', { class: 'brand' }, 'SetShark Studio'), h('span', { class: 'ver' }, 'beta'),
-      h('div', { class: 'nav' }, h('button', { class: page === 'shows' ? 'on' : '', onclick: () => goPage('shows') }, 'Shows'), h('button', { class: page === 'sets' ? 'on' : '', onclick: () => goPage('sets') }, 'Set builder'), h('button', { class: page === 'inv' ? 'on' : '', onclick: () => goPage('inv') }, 'Inventory'), h('button', { class: page === 'ord' ? 'on' : '', onclick: () => goPage('ord') }, 'Orders'), h('button', { class: page === 'ins' ? 'on' : '', onclick: () => goPage('ins') }, 'Insights')),
+      h('div', { class: 'nav' }, h('button', { class: page === 'shows' ? 'on' : '', onclick: () => goPage('shows') }, 'Shows'), h('button', { class: page === 'sets' ? 'on' : '', onclick: () => goPage('sets') }, 'Set builder'), h('button', { class: page === 'inv' ? 'on' : '', onclick: () => goPage('inv') }, 'Inventory'), h('button', { class: page === 'ord' ? 'on' : '', onclick: () => goPage('ord') }, 'Orders'), h('button', { class: page === 'lbl' ? 'on' : '', onclick: () => goPage('lbl') }, 'Labels'), h('button', { class: page === 'ovl' ? 'on' : '', onclick: () => goPage('ovl') }, 'Overlay'), h('button', { class: page === 'ins' ? 'on' : '', onclick: () => goPage('ins') }, 'Insights')),
       page !== 'sets' ? null : h('div', { class: 'setpick' }, sel,
         h('button', { class: 'ghost', onclick: () => { const n = newSet('New set'); db.sets[n.id] = n; db.order.unshift(n.id); db.current = n.id; persist(true); render(); } }, 'New'),
         h('button', { class: 'ghost', onclick: () => { const c = JSON.parse(JSON.stringify(s)); c.id = uid(); c.name = s.name + ' (copy)'; c.created = c.updated = Date.now(); c.rows.forEach(r => { r.id = uid(); r.sold = ''; }); db.sets[c.id] = c; db.order.unshift(c.id); db.current = c.id; persist(true); render(); toast('Copied. Sold counts cleared.'); } }, 'Duplicate'),
@@ -1151,10 +1221,30 @@ export function start(root, opts = {}) {
     };
   }
   const say = m => window.postMessage({ __ssStudioApp: 1, ...m }, location.origin);
+  // The overlay's look goes to the extension's Overlay tab whenever it changes (and when the extension says hello).
+  function pushOverlay() {
+    if (!live.ext || !db.overlay) return;
+    const setTpl = Object.fromEntries(Object.values(db.sets).filter(s => s.overlayTpl).map(s => [s.id, s.overlayTpl]));
+    const sig = JSON.stringify([db.overlay, setTpl]);
+    if (sig === live.ovSent) return;
+    live.ovSent = sig;
+    say({ type: 'overlaySettings', overlay: db.overlay, setTpl });
+  }
   window.addEventListener('message', ev => {
     if (ev.source !== window || !ev.data || ev.data.__ssLive !== 1) return;
     const m = ev.data;
-    if (m.type === 'here' && !live.ext) { live.ext = true; render(); }
+    if (m.type === 'here') { if (!live.ext) { live.ext = true; render(); } live.ovSent = ''; pushOverlay(); }
+    if (m.type === 'overlayEdits' && m.templates && db.overlay) {
+      // Overlay templates edited in the extension's Overlay tab: the newer copy of each wins.
+      const ids = [];
+      for (const [id, t] of Object.entries(m.templates)) {
+        if (!t || typeof t !== 'object') continue;
+        const mine = db.overlay.templates[id];
+        if (!mine || (t.updated || 0) >= (mine.updated || 0)) { db.overlay.templates[id] = t; if (!db.overlay.tOrder.includes(id)) db.overlay.tOrder.push(id); }
+        ids.push(id);
+      }
+      if (ids.length) { persist(true); say({ type: 'overlayApplied', ids }); if (page === 'ovl') render(); }
+    }
     if (m.type === 'setsQueued') {
       if (m.ok) { const t = Date.now(); for (const id of live.pendingSent || []) if (db.sets[id]) db.sets[id].sentAt = t + 1500; persist(true); render(); }
       toast(m.ok ? `Sent ${m.count} set${m.count === 1 ? '' : 's'} to the extension. Open its Controls tab on your Whatnot show to load them.` : 'The extension didn\'t answer. Reload it and try again.');
