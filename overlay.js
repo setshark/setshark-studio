@@ -42,7 +42,7 @@ export function newTemplate(name) {
     widgets: JSON.parse(JSON.stringify(W0)),
     mode: 'surprise', pinOnHold: false,
     tuning: { onPct: 65, fall: 'normal', hands: true },
-    safeV: 1,
+    safeV: 2,
     updated: Date.now(),
   };
 }
@@ -63,16 +63,16 @@ export function ensureOverlay(db) {
   if (!O.templates[O.def]) { O.def = O.tOrder[0]; changed = true; }
   const base = newTemplate();
   for (const t of Object.values(O.templates)) {
-    for (const [k, v] of Object.entries(base)) if (t[k] === undefined) { t[k] = JSON.parse(JSON.stringify(v)); changed = true; }
+    for (const [k, v] of Object.entries(base)) if (t[k] === undefined && k !== 'safeV') { t[k] = JSON.parse(JSON.stringify(v)); changed = true; }
     for (const tier of TIERS) if (!t.effects[tier]) { t.effects[tier] = base.effects[tier]; changed = true; }
     for (const [k] of WIDGETS) {
       if (!t.widgets[k]) { t.widgets[k] = { ...W0[k], s: 1 }; changed = true; }
       if (t.widgets[k].s === undefined) { t.widgets[k].s = 1; changed = true; }
-      else for (const [kk, vv] of Object.entries(W0[k])) if (t.widgets[k][kk] === undefined) { t.widgets[k][kk] = vv; changed = true; }
+      for (const [kk, vv] of Object.entries(W0[k])) if (t.widgets[k][kk] === undefined) { t.widgets[k][kk] = vv; changed = true; }
     }
     t.tuning = { ...base.tuning, ...(t.tuning || {}) };
     // Boxes still at the first defaults (some past the phone's cut-off edge) move to the safe-area defaults.
-    if (!t.safeV) { for (const [k, xy] of Object.entries(OLD_W0)) { const w = t.widgets[k]; if (w && w.x === xy[0] && w.y === xy[1]) { w.x = W0[k].x; w.y = W0[k].y; } } t.safeV = 1; changed = true; }
+    if (t.safeV !== 2) { for (const [k, xy] of Object.entries(OLD_W0)) { const w = t.widgets[k]; if (w && w.x === xy[0] && w.y === xy[1]) { w.x = W0[k].x; w.y = W0[k].y; w.s = 1; } } t.safeV = 2; t.updated = Date.now(); changed = true; }
   }
   return changed;
 }

@@ -3,7 +3,7 @@
 // Every inventory item gets a short SetShark code (SS-K7Q2P9). Its barcode (Code 128) finds the item when scanned.
 // No dollar amounts ever print (surprise-set prices can't be public): value prints as a price code, letters from the
 // seller's secret word (BLACKHORSE: B=1 … E=0, so $240 → LCE). Missing information never prints as a blank.
-import { code128Svg } from './code128.js?v=202612312202';
+import { code128Svg } from './code128.js?v=202612312205';
 
 const ALPHA = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';              // no 0/O or 1/I, so codes read and type cleanly
 export const newCode = () => 'SS-' + Array.from(crypto.getRandomValues(new Uint8Array(6)), b => ALPHA[b % 32]).join('');

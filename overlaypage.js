@@ -1,7 +1,7 @@
 // Overlay page: design how the show overlay looks on stream. A 9:16 preview of a stream with a held item, the outline
 // effect for each tier (Chase / Hit / Floor), the name tag, and the on-screen info widgets (drag them into place), in one
 // of four styles. Looks are saved as templates; each set can pick one. The extension's Overlay tab runs it during a show.
-import { EFFECTS, TIERS, STYLES, WIDGETS, W0, SAFE, ensureOverlay, addTemplate, templateFor, tierOf, setStats, oddsText, fiarShows } from './overlay.js?v=202612312202';
+import { EFFECTS, TIERS, STYLES, WIDGETS, W0, SAFE, ensureOverlay, addTemplate, templateFor, tierOf, setStats, oddsText, fiarShows } from './overlay.js?v=202612312205';
 
 export function overlayPage(ctx) {
   const { db, h, persist, toast } = ctx;
