@@ -1,7 +1,7 @@
 // Overlay page: design how the show overlay looks on stream. A 9:16 preview of a stream with a held item, the outline
 // effect for each tier (Chase / Hit / Floor), the name tag, and the on-screen info widgets (drag them into place), in one
 // of four styles. Looks are saved as templates; each set can pick one. The extension's Overlay tab runs it during a show.
-import { EFFECTS, TIERS, STYLES, WIDGETS, W0, SAFE, ensureOverlay, addTemplate, templateFor, tierOf, setStats, oddsText, fiarShows } from './overlay.js?v=202701011853';
+import { EFFECTS, TIERS, STYLES, WIDGETS, W0, SAFE, ensureOverlay, addTemplate, templateFor, tierOf, setStats, oddsText, fiarShows } from './overlay.js?v=202701011913';
 
 export function overlayPage(ctx) {
   const { db, h, persist, toast } = ctx;
@@ -174,7 +174,7 @@ export function overlayPage(ctx) {
       h('div', { class: 'ovstyles' }, ...STYLES.map(([v, l]) => h('button', { class: 'ovsty s-' + v + (T.style === v ? ' on' : ''), onclick: () => { T.style = v; save(); } }, h('span', { class: 'sw', 'aria-hidden': 'true' }), l)))));
 
   const runCard = h('div', { class: 'card' },
-    h('div', { class: 'row' }, h('b', {}, 'During the show'), h('span', { class: 'note' }, 'turn it on and copy the OBS link in the extension\'s Overlay tab')),
+    h('div', { class: 'row' }, h('b', {}, 'During the show'), h('span', { class: 'note' }, 'turn it on and copy the OBS link in the extension\'s Overlay tab'), h('span', { style: 'flex:1' }), ctx.goPage ? h('button', { class: 'btn small', onclick: () => ctx.goPage('help') }, 'How to add it to OBS') : null),
     h('div', { class: 'row ovrunline' },
       seg(T.mode, [['surprise', 'Surprise set'], ['auction', 'Auction']], v => { T.mode = v; save(); }),
       T.mode === 'auction' ? chk(T.pinOnHold, v => { T.pinOnHold = v; save(); }, 'Pin what I hold up') : null,

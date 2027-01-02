@@ -7,7 +7,7 @@
 //   free   = onHand − inSets  (can go negative: more promised to sets than you have)
 // So Sold counts typed in the set builder or applied from the live tool update stock with no extra step.
 
-import { newCode } from './labels.js?v=202701011853';
+import { newCode } from './labels.js?v=202701011913';
 export const CATEGORIES = ['Coins', 'Bullion', 'Currency', 'Cards', 'Collectibles', 'Other'];
 const n = v => { const x = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : 0; };
 const i0 = v => Math.max(0, Math.round(n(v)));

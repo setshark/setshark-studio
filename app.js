@@ -1,22 +1,23 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202701011853';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X, autoBuild } from './inventory.js?v=202701011853';
-import { ebayComp } from './ebay.js?v=202701011853';
-import { setMetal, fmtOz } from './metal.js?v=202701011853';
-import { resizableColumns } from './cols.js?v=202701011853';
-import { showsPage, emptyShows, wnKit } from './showpage.js?v=202701011853';
-import { makeSync } from './cloud.js?v=202701011853';
-import { getPhoto as idbPhoto, savePhoto as idbSave } from './scan.js?v=202701011853';
-import { invPage } from './invpage.js?v=202701011853';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202701011853';
-import { emptyBuys, importWins } from './purchases.js?v=202701011853';
-import { insightsPage } from './insights.js?v=202701011853';
-import { labelsPage } from './labelspage.js?v=202701011853';
-import { overlayPage } from './overlaypage.js?v=202701011853';
-import { isCode, findByCode, ensureCodes } from './labels.js?v=202701011853';
-import { certFromBarcode, keyOf } from './inventory.js?v=202701011853';
+import { mountScan } from './scan.js?v=202701011913';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X, autoBuild } from './inventory.js?v=202701011913';
+import { ebayComp } from './ebay.js?v=202701011913';
+import { setMetal, fmtOz } from './metal.js?v=202701011913';
+import { resizableColumns } from './cols.js?v=202701011913';
+import { showsPage, emptyShows, wnKit } from './showpage.js?v=202701011913';
+import { makeSync } from './cloud.js?v=202701011913';
+import { getPhoto as idbPhoto, savePhoto as idbSave } from './scan.js?v=202701011913';
+import { invPage } from './invpage.js?v=202701011913';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202701011913';
+import { emptyBuys, importWins } from './purchases.js?v=202701011913';
+import { insightsPage } from './insights.js?v=202701011913';
+import { labelsPage } from './labelspage.js?v=202701011913';
+import { overlayPage } from './overlaypage.js?v=202701011913';
+import { helpPage } from './helppage.js?v=202701011913';
+import { isCode, findByCode, ensureCodes } from './labels.js?v=202701011913';
+import { certFromBarcode, keyOf } from './inventory.js?v=202701011913';
 
 // Each signed-in account keeps its own browser copy. The first account to sign in on this browser takes over
 // the copy from before accounts were kept apart (ssStudio.v1); any other account starts empty.
@@ -322,7 +323,7 @@ export function start(root, opts = {}) {
   if (!db.buys) db.buys = emptyBuys();
   if (!db.learn) db.learn = { sets: [], importedAt: null };
   if (!db.shows) db.shows = emptyShows();
-  let page = ['inv', 'ord', 'ins', 'shows', 'lbl', 'ovl'].includes(P.page) ? P.page : 'sets';
+  let page = ['inv', 'ord', 'ins', 'shows', 'lbl', 'ovl', 'help'].includes(P.page) ? P.page : 'sets';
   const invUI = {}, ordUI = {}, insUI = {}, showUI = {}, lblUI = {}, ovlUI = {};
   let invPick = false, invPickQ = '';
   let saveTimer = null, saveFailed = false;
@@ -440,7 +441,8 @@ export function start(root, opts = {}) {
     if (page === 'ord') { root.replaceChildren(topBar(s), ordPage({ ...invCtx, ui: ordUI })); return; }
     if (page === 'ins') { root.replaceChildren(topBar(s), insightsPage({ ...invCtx, ui: insUI })); return; }
     if (page === 'lbl') { root.replaceChildren(topBar(s), labelsPage({ ...invCtx, ui: lblUI })); return; }
-    if (page === 'ovl') { root.replaceChildren(topBar(s), overlayPage({ ...invCtx, ui: ovlUI })); return; }
+    if (page === 'ovl') { root.replaceChildren(topBar(s), overlayPage({ ...invCtx, ui: ovlUI, goPage: p => goPage(p) })); return; }
+    if (page === 'help') { root.replaceChildren(topBar(s), helpPage({ ...invCtx })); return; }
     if (page === 'shows') {
       for (const id of db.shows.order) { const sh = db.shows.items[id]; sh.sets = sh.sets.filter(x => db.sets[x]); }   // drop deleted sets
       root.replaceChildren(topBar(s), showsPage({ db, h, toast, persist: now => persist(now), render: () => render(), U: showUI, stock, autoBuild, totals, pricing,
@@ -647,7 +649,7 @@ export function start(root, opts = {}) {
     return h('div', { class: 'bar' },
       h('div', { class: 'logo' }, h('i')),
       h('span', { class: 'brand' }, 'SetShark Studio'), h('span', { class: 'ver' }, 'beta'),
-      h('div', { class: 'nav' }, h('button', { class: page === 'shows' ? 'on' : '', onclick: () => goPage('shows') }, 'Shows'), h('button', { class: page === 'sets' ? 'on' : '', onclick: () => goPage('sets') }, 'Set builder'), h('button', { class: page === 'inv' ? 'on' : '', onclick: () => goPage('inv') }, 'Inventory'), h('button', { class: page === 'ord' ? 'on' : '', onclick: () => goPage('ord') }, 'Orders'), h('button', { class: page === 'lbl' ? 'on' : '', onclick: () => goPage('lbl') }, 'Labels'), h('button', { class: page === 'ovl' ? 'on' : '', onclick: () => goPage('ovl') }, 'Overlay'), h('button', { class: page === 'ins' ? 'on' : '', onclick: () => goPage('ins') }, 'Insights')),
+      h('div', { class: 'nav' }, h('button', { class: page === 'shows' ? 'on' : '', onclick: () => goPage('shows') }, 'Shows'), h('button', { class: page === 'sets' ? 'on' : '', onclick: () => goPage('sets') }, 'Set builder'), h('button', { class: page === 'inv' ? 'on' : '', onclick: () => goPage('inv') }, 'Inventory'), h('button', { class: page === 'ord' ? 'on' : '', onclick: () => goPage('ord') }, 'Orders'), h('button', { class: page === 'lbl' ? 'on' : '', onclick: () => goPage('lbl') }, 'Labels'), h('button', { class: page === 'ovl' ? 'on' : '', onclick: () => goPage('ovl') }, 'Overlay'), h('button', { class: page === 'ins' ? 'on' : '', onclick: () => goPage('ins') }, 'Insights'), h('button', { class: 'navhelp' + (page === 'help' ? ' on' : ''), title: 'Help: put the overlay on stream with OBS', 'aria-label': 'Help', onclick: () => goPage('help') }, '?')),
       page !== 'sets' ? null : h('div', { class: 'setpick' }, sel,
         h('button', { class: 'ghost', onclick: () => { const n = newSet('New set'); db.sets[n.id] = n; db.order.unshift(n.id); db.current = n.id; persist(true); render(); } }, 'New'),
         h('button', { class: 'ghost', onclick: () => { const c = JSON.parse(JSON.stringify(s)); c.id = uid(); c.name = s.name + ' (copy)'; c.created = c.updated = Date.now(); c.rows.forEach(r => { r.id = uid(); r.sold = ''; }); db.sets[c.id] = c; db.order.unshift(c.id); db.current = c.id; persist(true); render(); toast('Copied. Sold counts cleared.'); } }, 'Duplicate'),
