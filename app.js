@@ -1,22 +1,22 @@
 // SetShark Studio: set builder (local-first; everything saves in this browser).
 // No network calls here. Exported start() is called by index.html once sign-in passes;
 // the camera scanner (scan.js) gets its identify/comps functions from index.html too.
-import { mountScan } from './scan.js?v=202612312205';
-import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X, autoBuild } from './inventory.js?v=202612312205';
-import { ebayComp } from './ebay.js?v=202612312205';
-import { setMetal, fmtOz } from './metal.js?v=202612312205';
-import { resizableColumns } from './cols.js?v=202612312205';
-import { showsPage, emptyShows, wnKit } from './showpage.js?v=202612312205';
-import { makeSync } from './cloud.js?v=202612312205';
-import { getPhoto as idbPhoto, savePhoto as idbSave } from './scan.js?v=202612312205';
-import { invPage } from './invpage.js?v=202612312205';
-import { ordPage, scanIntoOrders } from './ordpage.js?v=202612312205';
-import { emptyBuys, importWins } from './purchases.js?v=202612312205';
-import { insightsPage } from './insights.js?v=202612312205';
-import { labelsPage } from './labelspage.js?v=202612312205';
-import { overlayPage } from './overlaypage.js?v=202612312205';
-import { isCode, findByCode, ensureCodes } from './labels.js?v=202612312205';
-import { certFromBarcode, keyOf } from './inventory.js?v=202612312205';
+import { mountScan } from './scan.js?v=202701011853';
+import { emptyInv, addToInv, bakeSold, stock, sameItem, perOf, pieceName, pieceCost, pieceVal, swapOptions, swapRow, swapMenu, certKey, hasCert, HIT_X, CHASE_X, autoBuild } from './inventory.js?v=202701011853';
+import { ebayComp } from './ebay.js?v=202701011853';
+import { setMetal, fmtOz } from './metal.js?v=202701011853';
+import { resizableColumns } from './cols.js?v=202701011853';
+import { showsPage, emptyShows, wnKit } from './showpage.js?v=202701011853';
+import { makeSync } from './cloud.js?v=202701011853';
+import { getPhoto as idbPhoto, savePhoto as idbSave } from './scan.js?v=202701011853';
+import { invPage } from './invpage.js?v=202701011853';
+import { ordPage, scanIntoOrders } from './ordpage.js?v=202701011853';
+import { emptyBuys, importWins } from './purchases.js?v=202701011853';
+import { insightsPage } from './insights.js?v=202701011853';
+import { labelsPage } from './labelspage.js?v=202701011853';
+import { overlayPage } from './overlaypage.js?v=202701011853';
+import { isCode, findByCode, ensureCodes } from './labels.js?v=202701011853';
+import { certFromBarcode, keyOf } from './inventory.js?v=202701011853';
 
 // Each signed-in account keeps its own browser copy. The first account to sign in on this browser takes over
 // the copy from before accounts were kept apart (ssStudio.v1); any other account starts empty.

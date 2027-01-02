@@ -3,7 +3,8 @@
 // Every inventory item gets a short SetShark code (SS-K7Q2P9). Its barcode (Code 128) finds the item when scanned.
 // No dollar amounts ever print (surprise-set prices can't be public): value prints as a price code, letters from the
 // seller's secret word (BLACKHORSE: B=1 … E=0, so $240 → LCE). Missing information never prints as a blank.
-import { code128Svg } from './code128.js?v=202612312205';
+import { code128Svg, code128Widths } from './code128.js?v=202701011853';
+import { qrSvg } from './qr.js?v=202701011853';
 
 const ALPHA = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';              // no 0/O or 1/I, so codes read and type cleanly
 export const newCode = () => 'SS-' + Array.from(crypto.getRandomValues(new Uint8Array(6)), b => ALPHA[b % 32]).join('');
@@ -82,6 +83,13 @@ export const DEFAULT_DESIGN = {
 export const FONTS = ['Inter', 'Roboto Condensed', 'DM Sans', 'Source Sans 3'];
 export const designOf = db => ({ ...DEFAULT_DESIGN, ...(db.labels && db.labels.design || {}), show: { ...DEFAULT_DESIGN.show, ...(db.labels && db.labels.design && db.labels.design.show || {}) } });
 
+// Text width in px, measured with the real font when running in a browser (estimated elsewhere).
+let _cv;
+function textW(t, fs, family, weight = 800) {
+  if (typeof document === 'undefined') return 0.56 * fs * String(t).length;
+  _cv = _cv || document.createElement('canvas').getContext('2d');
+  _cv.font = `${weight} ${fs}px ${family}`; return _cv.measureText(String(t)).width;
+}
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 // One label as HTML on the 420 × 210 design canvas (2 × 1 in). `assets.wordmark` = URL of the SetShark wordmark.
 export function labelHtml(job, design, assets = {}) {
@@ -93,26 +101,60 @@ export function labelHtml(job, design, assets = {}) {
   const bx = boxFor(it, D, cert);
   const right = [bx && bx.extra, D.show.loc && it.loc].filter(Boolean).join(' · ');
   const code = it.code || '';
-  const bars = code ? code128Svg(code, { module: 2, height: 38 }).replace('<svg ', '<svg style="display:block" ') : '';
+  // Layout B1 (Jan 1, 2027): barcode at its true size (2 dots a bar, scans most reliably) from the left text edge; the cert box
+  // and logo end on the same line (COL). A QR code of the same code fills the bottom-right for the stream camera.
+  const barW = code ? code128Widths(code).reduce((a, b) => a + b, 0) * 2 : 0;
+  const COL = code ? 14 + barW : 406, R = 420 - COL;
+  const bars = code ? code128Svg(code, { module: 2, height: 38, quiet: 0 }).replace('<svg ', '<svg style="display:block" ') : '';
+  const qr = code ? `<div style="position:absolute;right:12px;bottom:10px">${qrSvg(code, { module: 5, quiet: 0 }).replace('<svg ', '<svg style="display:block" ')}</div>` : '';
+  // The box's number is never cut off: it shrinks to fit first (21 px down to 15 px), the grader/location text shrinks
+  // (14 → 11 px) and, only if it still doesn't fit, that side text ends in "…". Widths estimated at ~0.62 em a character.
+  const fitBox = () => {
+    if (!bx) return {};
+    const inner = COL - 14 - 21 - 16, lw = 14 * 0.66 * String(bx.l).length + 8, n = Math.max(1, String(bx.v).length);
+    const sideAt = fs => right ? fs * 0.6 * right.length + 8 : 0;
+    for (const rs of [14, 13, 12, 11]) { const vs = (inner - lw - sideAt(rs)) / (0.64 * n); if (vs >= 17 || rs === 11) return { vs: Math.max(15, Math.min(21, Math.floor(vs))), rs }; }
+  };
+  const fb = fitBox();
+  // The whole title always prints, never "…". 'wrap' (default): one line at 20 px if it fits, else two lines, shrinking
+  // to fit (then three lines at 10–11 px for extreme titles). 'fit': always one line, shrinking as far as needed.
+  const title = String(it.name || 'Untitled item'), tAvail = 392 - (pc || cc ? 20 + textW(pc || cc, 28, mono, 800) : 0);
+  const tw = fs => textW(title, fs, `'${D.font}',Inter,sans-serif`, 800);
+  const linesAt = fs => { let n = 1, cur = ''; for (const w of title.split(/\s+/)) { const t = cur ? cur + ' ' + w : w; if (tw(fs) && textW(t, fs, `'${D.font}',Inter,sans-serif`, 800) > tAvail && cur) { n++; cur = w; } else cur = t; } return n; };
+  const tf = (() => {
+    if (D.titleFit === 'fit') { for (let fs = 20; fs > 7; fs -= 0.5) if (tw(fs) <= tAvail) return { fs, lines: 1 }; return { fs: 7, lines: 1 }; }
+    if (tw(20) <= tAvail) return { fs: 20, lines: 1 };
+    for (let fs = 20; fs >= 12; fs--) if (linesAt(fs) <= 2) return { fs, lines: 2 };
+    for (let fs = 11.5; fs >= 9; fs -= 0.5) if (linesAt(fs) <= 3) return { fs, lines: 3 };
+    return { fs: 9, lines: 4 };
+  })();
   const showCodeUnder = code && !(bx && bx.isCode);
-  const brand = D.brand === 'logo' && D.logo ? `<img src="${D.logo}" style="position:absolute;right:12px;bottom:9px;max-height:32px;max-width:150px">`
+  // Brand sits in the band from the top of the SS code to the bottom of the "Added" date (ink 169.5–197.5 px), centered,
+  // its right edge on COL. The SetShark wordmark keeps its 22 px size.
+  const BAND = `position:absolute;right:${R}px;top:169.5px;height:28px;display:flex;align-items:center;justify-content:flex-end`;
+  const bh = 22;                                        // option 1 (Jan 1, 2027): current size, centered in the band
+  const brand = D.brand === 'logo' && D.logo ? `<div style="${BAND}"><img src="${D.logo}" style="display:block;max-height:28px;max-width:${COL - 150}px"></div>`
     : D.brand === 'name' && D.brandName ? (() => {
-      // Shop name: as big as fits beside the code and date (up to 22 px), on one or two lines, never cut off.
-      const t = String(D.brandName), two = t.length > 16 && t.includes(' ');
+      // Shop name: as big as fits beside the code and date, on one or two lines within the band, never cut off.
+      const t = String(D.brandName), two = t.includes(' ') && textW(t, 15, `'${D.font}',Inter,sans-serif`, 900) > COL - 14 - 130;
       const lines = two ? (() => { const w = t.split(' '); let a = '', b = ''; for (const x of w) { if ((a + ' ' + x).trim().length <= t.length / 2 + 2 || !a) a = (a + ' ' + x).trim(); else b = (b + ' ' + x).trim(); } return [a, b]; })() : [t];
-      const longest = Math.max(...lines.map(l => l.length));
-      const fs = Math.max(12, Math.min(two ? 17 : 22, Math.floor(190 / (longest * 0.6))));
-      return `<div style="position:absolute;right:12px;bottom:8px;font-weight:900;font-size:${fs}px;letter-spacing:-.2px;text-align:right;line-height:1.05;white-space:nowrap">${lines.map(esc).join('<br>')}</div>`;
+      // room: from just right of the "Added" date to COL
+      const room = COL - 14 - textW(D.show.date ? 'Added ' + fmtDate(it.added) : (showCodeUnder ? code : ''), 13, `'${D.font}',Inter,sans-serif`, 700) - 12;
+      const wAt = fs => Math.max(...lines.map(l => textW(l, fs, `'${D.font}',Inter,sans-serif`, 900)));
+      let fs = two ? 13 : 22; while (fs > 9 && wAt(fs) > room) fs -= 0.5;
+      return `<div style="${BAND}"><div style="font-weight:900;font-size:${fs}px;letter-spacing:-.2px;text-align:right;line-height:1.02;white-space:nowrap">${lines.map(esc).join('<br>')}</div></div>`;
     })()
-    : `<img src="${assets.wordmark || 'label-wordmark.png'}" style="position:absolute;right:12px;bottom:9px;height:30px">`;
+    : `<div style="${BAND}"><img src="${assets.wordmark || 'label-wordmark.png'}" style="display:block;height:${bh}px"></div>`;
   return `<div class="sslbl" style="width:420px;height:210px;position:relative;overflow:hidden;background:#fff;color:#000;font-family:'${D.font}',Inter,sans-serif">
  <div style="position:absolute;left:14px;top:12px;right:14px;display:flex;align-items:flex-start;gap:8px">
-  <div style="flex:1;min-width:0"><div style="font-weight:800;font-size:20px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(it.name || 'Untitled item')}</div>${D.show.cond && it.desc ? `<div style="font-weight:700;font-size:17px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(it.desc)}</div>` : ''}</div>
+  <div style="flex:1;min-width:0"><div style="font-weight:800;font-size:${tf.fs}px;line-height:1.1;${tf.lines === 1 ? 'white-space:nowrap' : 'overflow-wrap:anywhere'}">${esc(title)}</div>${D.show.cond && it.desc ? `<div style="font-weight:700;font-size:${tf.lines > 1 ? 15 : 17}px;margin-top:${tf.lines > 1 ? 2 : 3}px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(it.desc)}</div>` : ''}</div>
   ${pc || cc ? `<div style="text-align:right;font-family:${mono};font-weight:900;line-height:1">${pc ? `<div style="font-size:28px;letter-spacing:2px;font-weight:800">${pc}</div>` : ''}${cc ? `<div style="font-size:14px;letter-spacing:1px;margin-top:3px">${cc}</div>` : ''}</div>` : ''}
  </div>
- ${bx ? `<div style="position:absolute;left:14px;right:14px;top:78px;border:2.5px solid #000;border-radius:6px;padding:4px 8px;display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden"><span style="font-weight:900;font-size:14px;letter-spacing:.5px">${bx.l}</span><span style="font-size:21px;font-weight:800;overflow:hidden;text-overflow:ellipsis;${bx.mono ? `font-family:${mono}` : ''}">${esc(bx.v)}</span><div style="flex:1"></div>${right ? `<span style="font-weight:800;font-size:14px">${esc(right)}</span>` : ''}</div>` : ''}
- ${bars ? `<div style="position:absolute;left:10px;bottom:46px">${bars}</div>` : ''}
- <div style="position:absolute;left:14px;bottom:7px;font-weight:700;font-size:13px;line-height:1.3">${showCodeUnder ? `<span style="font-family:${mono}">${esc(code)}</span><br>` : ''}${D.show.date ? `Added ${fmtDate(it.added)}` : ''}</div>
+ <div style="position:absolute;left:14px;right:${R}px;top:${code ? 95 : 78}px;bottom:48px;display:flex;flex-direction:column;gap:5px">
+ ${bx ? `<div style="flex:none;border:2.5px solid #000;border-radius:6px;padding:2px 8px;display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden"><span style="font-weight:900;font-size:14px;letter-spacing:.5px">${bx.l}</span><span style="font-size:${fb.vs}px;font-weight:800;flex-shrink:0;${bx.mono ? `font-family:${mono}` : ''}">${esc(bx.v)}</span><div style="flex:1"></div>${right ? `<span style="font-weight:800;font-size:${fb.rs}px;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(right)}</span>` : ''}</div>` : ''}
+ ${bars ? `<div style="flex:1;min-height:0">${bars.replace('height="38"', 'height="100%"').replace('style="display:block"', 'style="display:block;height:100%"')}</div>` : ''}
+ </div>${qr}
+ <div style="position:absolute;left:14px;bottom:9px;font-weight:700;font-size:13px;line-height:1.3">${showCodeUnder ? `<span style="font-family:${mono}">${esc(code)}</span><br>` : ''}${D.show.date ? `Added ${fmtDate(it.added)}` : ''}</div>
  ${brand}
 </div>`;
 }

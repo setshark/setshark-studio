@@ -462,6 +462,7 @@ table.itemgrid select.cell{font-size:12px;font-weight:700}
 .ovguide{position:absolute;z-index:7;pointer-events:none;border:0 dashed #2DD4BF}
 .ovguide.v{top:0;bottom:0;width:0;border-left-width:1.5px}
 .ovguide.h{left:0;right:0;height:0;border-top-width:1.5px}
+.ovguide.v.mid{border-left-style:solid;border-color:#F472B6}  /* centre line: solid pink, edges stay dashed teal */
 .ovw:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .ovw .l{font-size:8px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;white-space:nowrap}
 .ovw .v{font-size:17px;font-weight:800;line-height:1.15;white-space:nowrap}.ovw .s{font-size:10px;font-weight:600}
@@ -499,3 +500,9 @@ table.itemgrid select.cell{font-size:12px;font-weight:700}
 .ovrunline{margin-top:6px;gap:10px}
 .ovrunline .ovchk{margin-top:0}
 .ovctl{gap:6px}
+.ovw.fit{width:auto!important;white-space:nowrap}
+.ovw.fit.w-fiar{min-width:96px}
+.ovw.fit .fm{min-width:84px}
+.ovw{display:flex;flex-direction:column;justify-content:center}
+
+.ovw.picked{outline:2px solid #F472B6;outline-offset:2px}   /* picked with Shift / ⌘-click */

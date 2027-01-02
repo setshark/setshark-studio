@@ -1,7 +1,7 @@
 // Labels page: inventory barcode labels (style E, layout Y). Preview, what to print, and a small Label settings
 // window (price code word, what shows, the box per item type, and the seller's own branding).
-import { stock } from './inventory.js?v=202612312205';
-import { ensureCodes, labelHtml, labelJobs, printDoc, designOf, DEFAULT_DESIGN, BOX_KINDS, FONTS, wordOk, priceCode, logoToMono } from './labels.js?v=202612312205';
+import { stock } from './inventory.js?v=202701011853';
+import { ensureCodes, labelHtml, labelJobs, printDoc, designOf, DEFAULT_DESIGN, BOX_KINDS, FONTS, wordOk, priceCode, logoToMono } from './labels.js?v=202701011853';
 
 export function labelsPage(ctx) {
   const { db, h, persist, toast } = ctx;

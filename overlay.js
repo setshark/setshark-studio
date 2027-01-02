@@ -68,6 +68,7 @@ export function ensureOverlay(db) {
     for (const [k] of WIDGETS) {
       if (!t.widgets[k]) { t.widgets[k] = { ...W0[k], s: 1 }; changed = true; }
       if (t.widgets[k].s === undefined) { t.widgets[k].s = 1; changed = true; }
+      if (t.widgets[k].fit === undefined) { t.widgets[k].fit = false; changed = true; }
       for (const [kk, vv] of Object.entries(W0[k])) if (t.widgets[k][kk] === undefined) { t.widgets[k][kk] = vv; changed = true; }
     }
     t.tuning = { ...base.tuning, ...(t.tuning || {}) };
